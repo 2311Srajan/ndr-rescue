@@ -57,7 +57,7 @@ T = {
         "ta": "புதிய முகவரியை உறுதிப்படுத்துகிறோம்: {line1}, {landmark} அருகில், பின்கோடு {pincode}. சரியா? (ஆம்/இல்லை)",
     },
     "confirm_prepaid": {
-        "en": "Just to confirm: you'd like to pay ₹{amount} online and we'll send a payment link from the TMS. Is that correct? (yes/no)",
+        "en": "Just to confirm: you'd like to pay ₹{amount} online and we'll send you a secure payment link. Is that correct? (yes/no)",
         "hinglish": "Confirm kar rahe hain: aap ₹{amount} online pay karenge, hum payment link bhejenge. Sahi hai? (haan/nahi)",
         "hi": "पुष्टि कर रहे हैं: आप ₹{amount} ऑनलाइन भुगतान करेंगे, हम भुगतान लिंक भेजेंगे। क्या यह सही है? (हाँ/नहीं)",
         "ta": "உறுதிப்படுத்துகிறோம்: ₹{amount} ஆன்லைனில் செலுத்துவீர்கள், பணம் செலுத்தும் இணைப்பை அனுப்புவோம். சரியா? (ஆம்/இல்லை)",
@@ -222,9 +222,16 @@ def render(key: str, lang: str, **kw) -> str:
     return T[key][lang].format(**kw)
 
 
+MONTHS = {
+    "hi": ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+    "ta": ["ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்", "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்"],
+}
+
+
 def fmt_date(d, lang: str) -> str:
     lang = lang if lang in WEEKDAY_NAMES else "en"
-    return f"{WEEKDAY_NAMES[lang][d.weekday()]} {d.day} {d.strftime('%b')}"
+    month = MONTHS[lang][d.month - 1] if lang in MONTHS else d.strftime("%b")
+    return f"{WEEKDAY_NAMES[lang][d.weekday()]} {d.day} {month}"
 
 
 def formal(text: str, lang: str, name: str) -> str:

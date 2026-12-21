@@ -18,7 +18,7 @@ What the 2,000-event feed shows:
 - About 60% of NDRs can be rescued by chat alone (not reachable, future date, COD not ready). Address fixes need a pincode check. Refusals mostly end in a confirmed RTO, which is still a win, because it stops a second wasted attempt.
 
 ## What we built (in scope)
-1. **Intake:** poll the paginated NDR feed (50 per page, 30 requests/min per key), plus a webhook as a fast path. The webhook drops events, so polling is the safety net.
+1. **Intake:** the TMS webhook (`ndr.created`) starts a conversation within seconds; polling the paginated NDR feed (50 per page, 30 requests/min per key) is the safety net, because the webhook drops events.
 2. **Agent:** opens with a message tailored to the failure reason, replies in the customer's language (Hindi and Tamil in their own script), and collects one structured outcome: a new slot (today to +3 days, no Sundays, morning/afternoon/evening), a corrected address (house number, landmark, pincode checked against the TMS), a switch to prepaid (the TMS sends the link), or a confirmed RTO. It reads the outcome back and writes only after the customer says yes. It sends one reminder, then hands the case to the desk. It closes politely on abuse and opts the customer out on STOP.
 3. **Write-back:** retries with backoff, a rate limiter, an Idempotency-Key on every write, and a read-before-retry check, so a write whose response is lost is never sent twice.
 4. **Ops console:** live list with filters, conversation and timeline view, human takeover, and metrics.

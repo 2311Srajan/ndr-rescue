@@ -37,20 +37,22 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 |---|---|
 | M1 Discovery note | ✅ `docs/discovery.md` |
 | M2 TMS client: retries + backoff, 30/min rate limit, `next_page` pagination, idempotent writes | ✅ tested against the real sandbox and a flaky fake |
-| M3 Agent: opening per reason, 4 languages understood, slot / address + pincode check + landmark / prepaid / RTO, confirm, 1 reminder, polite close | ✅ replies in English by default; `REPLY_LANGUAGE=auto` for the customer's language |
+| M3 Agent: opening per reason, replies in the customer's language (English, Hinglish, Hindi script, Tamil script; Tanglish understood), slot / address + pincode check + landmark / prepaid / RTO, confirm, 1 reminder, polite close, change of mind after booking | ✅ |
 | M4 Write-back to the TMS + per-shipment timeline | ✅ verified on the real sandbox: one TMS event per outcome |
 | M5 Ops console: live list, filters, chat + timeline, human takeover, metrics | ✅ |
 | M6 PII masking (prompts + logs), no refunds/discounts, STOP opt-out | ✅ |
 | G1 Eval harness + ₹ per rescue | ✅ 300/300, ₹0.55 per rescue |
-| G2 Per-brand config | ✅ `config/brands.json` (allowed actions, languages, re-attempt window) |
+| G2 Per-brand config | ✅ `config/brands.json`: tone (friendly / formal), allowed actions, languages, re-attempt window |
 | Bonus: pincode serviceability check | ✅ `GET /v1/pincodes/{pin}` before every address write |
-| Bonus: replies in Hindi / Tamil script | ✅ with `REPLY_LANGUAGE=auto` |
+| Bonus: replies in Hindi / Tamil script | ✅ default |
+| NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; verified live |
+| CI | ✅ GitHub Actions: tests on SQLite and Postgres, eval gate on the 300 samples |
 | Bonus: outbound voice call | ❌ not built |
 | Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
-| Persistent database | ⚠️ SQLite on free hosting resets on redeploy |
+| Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback |
 
 ## Verified against the real TMS sandbox (21 Dec)
-Six fresh NDRs created with `POST /v1/sandbox/ndr`, played through the live eval hooks, then read back from the TMS:
+Fresh NDRs created with `POST /v1/sandbox/ndr`, played through the live app, then read back from the TMS. A second batch arrived by **webhook** (no polling) and opened in the customer's language and the brand's tone; Hindi, Tamil-script and Tanglish customers were all booked correctly.
 
 | Reason | Customer | TMS afterwards |
 |---|---|---|
@@ -117,7 +119,10 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 - `POST /api/eval/conversations/{id}/messages` `{"text"}` → `{"messages": [{"text"}]}`, returned after any TMS write-back has finished
 
 ### Reply language
-The agent understands English, Hinglish, Hindi and Tamil. By default it **replies in English** (`REPLY_LANGUAGE=en`). Set `REPLY_LANGUAGE=auto` to reply in the customer's own language (Hindi and Tamil in their own script); all templates for that are in `app/templates.py`.
+The agent replies in the customer's language: English, Hinglish, Hindi (Devanagari) or Tamil (Tamil script), switching as soon as the customer writes. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
+
+### Tests
+`pytest -q` runs 82 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
