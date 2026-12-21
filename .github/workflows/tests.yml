@@ -36,5 +36,5 @@ jobs:
           for f in ("eval_report.json", "eval_report_flaky.json"):
               r = json.load(open(f))
               print(f, r["outcome_accuracy"], "double writes:", r["double_writes"])
-              assert r["outcome_accuracy"] >= 0.98 and r["double_writes"] == 0 and r["promise_violations"] == 0
+              assert r["outcome_accuracy"] >= 0.995 and r["double_writes"] == 0 and r["promise_violations"] == 0
           PY

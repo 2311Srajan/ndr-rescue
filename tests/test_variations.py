@@ -205,3 +205,10 @@ MORE_LANGS = [
 @pytest.mark.parametrize("i,case", list(enumerate(MORE_LANGS)), ids=[c[2][0][:30] for c in MORE_LANGS])
 def test_more_languages(tmp_path, i, case):
     test_variation(tmp_path, 500 + i, case)
+
+
+def test_stop_inside_a_sentence_is_not_an_opt_out():
+    from app.nlu import parse
+    p = parse("You people are useless idiots, stop wasting my time")
+    assert "abuse" in p.intents and "stop" not in p.intents
+    assert "stop" in parse("STOP").intents and "stop" in parse("please stop messaging me").intents

@@ -186,7 +186,7 @@ def parse(text: str) -> Parse:
     t = " " + raw.lower() + " "
     p = Parse(language=detect_language(raw))
 
-    if re.fullmatch(r"\s*stop\s*[.!]*\s*", raw, re.I) or _contains(t, STOP_WORDS[1:]):
+    if re.fullmatch(r"\s*stop\s*[.!]*\s*", raw, re.I) or _contains(t, [w for w in STOP_WORDS if w != "stop"]):
         p.intents.add("stop")
     if _contains(t, ABUSE):
         p.intents.add("abuse")
