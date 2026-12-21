@@ -90,3 +90,42 @@ def test_play_customer_simulator_all_scenarios_and_languages(client):
                 c.post(f"/api/chat/{d['conversation_id']}/messages", json={"text": line})
             state = c.get(f"/api/ops/conversations/{d['conversation_id']}").json()["conversation"]["state"]
             assert state == expect[scenario], (scenario, lang, state)
+
+
+def test_tracking_and_desk_actions(client):
+    c, m = client
+    d = c.post("/api/demo/simulate", json={"scenario": "wants_a_person", "language": "hi"}).json()
+    for line in d["turns"]:
+        c.post(f"/api/chat/{d['conversation_id']}/messages", json={"text": line})
+    cid, awb = d["conversation_id"], d["awb"]
+    t = c.get(f"/api/ops/shipments/{awb}").json()
+    assert [s["key"] for s in t["stages"]] == ["failed", "contacted", "replied", "outcome", "tms", "next"]
+    assert t["why_person"] == "fake_attempt" and t["tms"]["awb"] == awb
+    assert "waiting for a person" in t["stages"][-1]["detail"]
+    # desk takes over, books a re-attempt; the customer is told in Hindi; tracking shows it
+    c.post(f"/api/ops/conversations/{cid}/takeover", json={"agent": "fatima"})
+    c.post(f"/api/ops/conversations/{cid}/resolve", json={"agent": "fatima", "action": "reattempt",
+                                                          "payload": {"day_offset": 1, "slot": "evening"}})
+    msgs = c.get(f"/api/chat/{cid}").json()["messages"]
+    assert msgs[-1]["sender"] == "human:fatima" and any("\u0900" <= ch <= "\u097F" for ch in msgs[-1]["text"])
+    t = c.get(f"/api/ops/shipments/{awb}").json()
+    assert all(s["done"] for s in t["stages"]) and "re-attempt" in t["stages"][-1]["detail"]
+    act = c.get("/api/ops/activity").json()
+    assert any(e["kind"] == "escalated_to_desk" for e in act)
+
+
+def test_close_with_note_and_release(client):
+    c, m = client
+    d = c.post("/api/demo/simulate", json={"scenario": "wants_a_person", "language": "en"}).json()
+    for line in d["turns"]:
+        c.post(f"/api/chat/{d['conversation_id']}/messages", json={"text": line})
+    cid = d["conversation_id"]
+    c.post(f"/api/ops/conversations/{cid}/takeover", json={"agent": "desk"})
+    assert c.post(f"/api/ops/conversations/{cid}/close", json={"agent": "desk"}).status_code == 400
+    r = c.post(f"/api/ops/conversations/{cid}/close", json={"agent": "desk", "text": "Raised courier complaint #123"}).json()
+    assert r["state"] == "resolved" and r["desk_note"].startswith("Raised")
+    d2 = c.post("/api/demo/simulate", json={"scenario": "reschedule", "language": "en"}).json()
+    c.post(f"/api/ops/conversations/{d2['conversation_id']}/takeover", json={"agent": "desk"})
+    c.post(f"/api/ops/conversations/{d2['conversation_id']}/release", json={"agent": "desk"})
+    out = c.post(f"/api/chat/{d2['conversation_id']}/messages", json={"text": "tomorrow evening"}).json()
+    assert out["messages"]  # the agent answers again

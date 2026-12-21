@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   last_agent_at TEXT, last_customer_at TEXT, reminder_sent_at TEXT, resolved_at TEXT,
   llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0,
   call_state TEXT, call_at TEXT, misses INTEGER DEFAULT 0, escalated_at TEXT, issue TEXT,
-  lang_locked INTEGER DEFAULT 0
+  lang_locked INTEGER DEFAULT 0, why_person TEXT, desk_note TEXT
 );
 CREATE INDEX IF NOT EXISTS conv_awb ON conversations(awb);
 CREATE TABLE IF NOT EXISTS messages (
@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 
 
 NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT", "misses INTEGER DEFAULT 0",
-               "escalated_at TEXT", "issue TEXT", "lang_locked INTEGER DEFAULT 0")
+               "escalated_at TEXT", "issue TEXT", "lang_locked INTEGER DEFAULT 0",
+               "why_person TEXT", "desk_note TEXT")
 
 
 def now_iso() -> str:
@@ -185,6 +186,14 @@ class Store:
         out = []
         for r in self._x("SELECT ts, kind, detail, conv_id FROM timeline WHERE awb=? ORDER BY id",
                          (awb,)):
+            d = dict(r)
+            d["detail"] = json.loads(d["detail"]) if d["detail"] else None
+            out.append(d)
+        return out
+
+    def recent_events(self, limit: int = 30) -> list[dict]:
+        out = []
+        for r in self._x("SELECT awb, conv_id, ts, kind, detail FROM timeline ORDER BY id DESC LIMIT ?", (limit,)):
             d = dict(r)
             d["detail"] = json.loads(d["detail"]) if d["detail"] else None
             out.append(d)

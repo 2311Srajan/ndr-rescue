@@ -39,7 +39,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 | M2 TMS client: retries + backoff, 30/min rate limit, `next_page` pagination, idempotent writes | ✅ tested against the real sandbox and a flaky fake |
 | M3 Agent: opening per reason, replies in the customer's language (English, Hinglish, Hindi script, Tamil script; Tanglish understood), slot / address + pincode check + landmark / prepaid / RTO, confirm, 1 reminder, polite close, change of mind after booking | ✅ |
 | M4 Write-back to the TMS + per-shipment timeline | ✅ verified on the real sandbox: one TMS event per outcome |
-| M5 Ops console: live list, filters, chat + timeline, human takeover, metrics | ✅ |
+| M5 Ops console | ✅ **Dashboard:** total failed deliveries, customers contacted, deliveries recovered, recovery %, waiting for a person (longest wait), median time to resolve, voice calls, cost per recovery; **live activity feed**; list with filters (status, reason, 12 languages, AWB). **Per shipment:** delivery-tracking stepper (failed → contacted → replied → outcome → TMS updated → next step), the **live TMS record** (status, next attempt, address, payment, opt-out, TMS event history) beside our own timeline, and the full conversation. **Human takeover:** why a case needs a person, take over, reply, fix it with forms (re-attempt, address, prepaid, RTO; written to the TMS and told to the customer in their language), close with a note, hand back to the agent |
 | M6 PII masking (prompts + logs), no refunds/discounts, STOP opt-out | ✅ |
 | G1 Eval harness + ₹ per rescue | ✅ 300/300, ₹0.55 per rescue |
 | G2 Per-brand config | ✅ `config/brands.json`: tone (friendly / formal), allowed actions, languages, re-attempt window |

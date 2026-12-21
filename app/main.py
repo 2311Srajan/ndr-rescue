@@ -253,7 +253,7 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
     rows.sort(key=lambda r: (r["state"] != "needs_person", ))  # people waiting for a person first
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
             "created_at", "human_takeover", "phone_masked", "customer_name", "call_state",
-            "escalated_at", "issue")
+            "escalated_at", "issue", "why_person")
     return [{k: r[k] for k in keep} for r in rows]
 
 
@@ -288,6 +288,71 @@ def ops_send(conv_id: str, body: HumanBody):
     except PermissionError as e:
         raise HTTPException(409, str(e))
     return {"ok": True}
+
+
+@app.post("/api/ops/conversations/{conv_id}/release", dependencies=[Depends(require_ops)])
+def ops_release(conv_id: str, body: HumanBody):
+    agent.release_to_ai(conv_id, body.agent)
+    return {"ok": True}
+
+
+@app.post("/api/ops/conversations/{conv_id}/close", dependencies=[Depends(require_ops)])
+def ops_close(conv_id: str, body: HumanBody):
+    if not (body.text or "").strip():
+        raise HTTPException(400, "a note is required")
+    return agent.desk_close(conv_id, body.agent, body.text.strip())
+
+
+@app.get("/api/ops/activity", dependencies=[Depends(require_ops)])
+def ops_activity(limit: int = 25):
+    """Live feed for the console: the latest events across all shipments."""
+    return store.recent_events(min(limit, 100))
+
+
+STAGES = [("failed", "Delivery failed"), ("contacted", "Customer contacted"),
+          ("replied", "Customer replied"), ("outcome", "Outcome agreed"),
+          ("tms", "TMS updated"), ("next", "Next step")]
+
+
+@app.get("/api/ops/shipments/{awb}", dependencies=[Depends(require_ops)])
+def ops_shipment(awb: str):
+    """Delivery tracking: our timeline + the live TMS record, merged into stages."""
+    c = store.open_conv_for_awb(awb)
+    if not c:
+        raise HTTPException(404)
+    tl = store.timeline(awb)
+    kinds = [e["kind"] for e in tl]
+    tms, tms_error = None, None
+    try:
+        tms = tms_for_key(c["tms_key"]).get_shipment(awb)
+    except Exception as e:  # TMS down: show ours, say so
+        tms_error = str(e)[:200]
+    outcome = (c.get("outcome") or {}).get("action")
+    status = (tms or {}).get("status")
+    nxt = (tms or {}).get("next_attempt")
+    done = {
+        "failed": True,
+        "contacted": (c["msgs_sent"] or 0) > 0,
+        "replied": bool(c["last_customer_at"]),
+        "outcome": c["state"] == "resolved" or bool(outcome),
+        "tms": "tms_write_ok" in kinds,
+        "next": bool(nxt) or status in ("RTO_CONFIRMED",) or str((tms or {}).get("payment_mode", "")).startswith("PREPAID"),
+    }
+    detail = {
+        "failed": f"{c['reason_code'].replace('_', ' ').lower()}",
+        "contacted": f"{c['msgs_sent'] or 0} messages" + (f" · voice call {c['call_state']}" if c.get("call_state") else ""),
+        "replied": "yes" if c["last_customer_at"] else "not yet",
+        "outcome": (outcome or "").replace("_", " ") or c["state"].replace("_", " "),
+        "tms": status or ("TMS unreachable" if tms_error else "no change yet"),
+        "next": (f"re-attempt {nxt['date']} {nxt['slot']}" if nxt else
+                 "return to seller" if status == "RTO_CONFIRMED" else
+                 "payment link sent" if done["next"] else
+                 "waiting for a person" if c["state"] in ("needs_person", "human", "handed_to_ops") else "waiting"),
+    }
+    return {"awb": awb, "conversation_id": c["id"], "state": c["state"],
+            "why_person": c.get("why_person"), "issue": c.get("issue"), "desk_note": c.get("desk_note"),
+            "stages": [{"key": k, "label": l, "done": done[k], "detail": detail[k]} for k, l in STAGES],
+            "tms": tms, "tms_error": tms_error, "timeline": tl}
 
 
 @app.post("/api/ops/conversations/{conv_id}/call", dependencies=[Depends(require_ops)])

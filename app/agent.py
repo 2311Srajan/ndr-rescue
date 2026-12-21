@@ -285,7 +285,8 @@ class Agent:
     def _ask_confirm(self, conv: dict, draft: dict) -> list[str]:
         allowed = self.brand(conv).get("allowed_actions")
         if allowed and draft["action"] not in allowed:
-            self.store.update_conv(conv["id"], state="handed_to_ops", pending=draft)
+            self.store.update_conv(conv["id"], state="handed_to_ops", pending=draft,
+                                   why_person="brand_rule", escalated_at=_now())
             self.store.event(conv["awb"], conv["id"], "handed_to_ops",
                              {"why": f"brand does not allow {draft['action']}"})
             return [self._render("handoff", conv)]
@@ -326,7 +327,8 @@ class Agent:
                 self.store.update_conv(conv["id"], state="awaiting_details",
                                        pending={**draft, "pincode": None})
                 return [self._render("bad_pincode", conv, pincode=bad)]
-            self.store.update_conv(conv["id"], state="handed_to_ops", outcome=draft)
+            self.store.update_conv(conv["id"], state="handed_to_ops", outcome=draft,
+                                   why_person="tms_write_failed", escalated_at=_now())
             return [self._render("write_failed", conv)]
         self.store.event(conv["awb"], conv["id"], "tms_write_ok",
                          {"action": call[0], "status": res["status"],
@@ -358,8 +360,8 @@ class Agent:
                 if c.get("call_state") == "ringing":
                     self.store.update_conv(c["id"], call_state="missed")
                     self.store.event(c["awb"], c["id"], "voice_call_missed")
-                self.store.update_conv(c["id"], state="handed_to_ops",
-                                       outcome={"action": "no_reply"})
+                self.store.update_conv(c["id"], state="handed_to_ops", outcome={"action": "no_reply"},
+                                       why_person="no_reply", escalated_at=_iso(now))
                 self.store.event(c["awb"], c["id"], "handed_to_ops", {"why": "no_reply"})
                 n += 1
             elif (call_after is not None and c["reminder_sent_at"] and not c.get("call_state")
@@ -402,7 +404,7 @@ class Agent:
         if conv["state"] == "needs_person":
             return []
         self.store.update_conv(cid, state="needs_person", escalated_at=_now(),
-                               issue=issue or conv.get("issue"))
+                               issue=issue or conv.get("issue"), why_person=issue or why)
         self.store.event(conv["awb"], cid, "escalated_to_desk", {"why": why, "issue": issue})
         if conv.get("call_state") == "active":
             self.end_call(cid, "escalated")
@@ -482,6 +484,22 @@ class Agent:
         self.store.update_conv(conv_id, human_takeover=1, state="human")
         self.store.event(c["awb"], conv_id, "human_takeover", {"by": agent_name})
 
+    def release_to_ai(self, conv_id: str, agent_name: str) -> None:
+        """The desk hands the conversation back to the agent."""
+        c = self.store.get_conv(conv_id)
+        state = "awaiting_confirm" if c["pending"] else "awaiting_details"
+        self.store.update_conv(conv_id, human_takeover=0, state=state, misses=0)
+        self.store.event(c["awb"], conv_id, "released_to_ai", {"by": agent_name})
+
+    def desk_close(self, conv_id: str, agent_name: str, note: str) -> dict:
+        """Close without a TMS change (e.g. a complaint handled by the desk), with a note."""
+        c = self.store.get_conv(conv_id)
+        self.store.update_conv(conv_id, state="resolved", human_takeover=0, pending=None,
+                               outcome={"action": "handled_by_desk"}, desk_note=note,
+                               resolved_at=_now())
+        self.store.event(c["awb"], conv_id, "closed_by_desk", {"by": agent_name, "note": note})
+        return self.store.get_conv(conv_id)
+
     def human_send(self, conv_id: str, agent_name: str, text: str) -> None:
         c = self.store.get_conv(conv_id)
         if c["state"] == "opted_out":
@@ -495,7 +513,10 @@ class Agent:
         if action == "reattempt" and "day_offset" in payload and "date" not in payload:
             draft["date"] = (self.today() + timedelta(days=int(payload["day_offset"]))).isoformat()
         self.store.event(c["awb"], conv_id, "human_resolve", {"by": agent_name, "action": action})
-        self._commit({**c, "state": "awaiting_confirm"}, draft)
+        msgs = self._commit({**c, "state": "awaiting_confirm"}, draft)
+        for m in msgs:  # tell the customer what the desk did, in their language
+            self.store.add_msg(conv_id, f"human:{agent_name}", m)
+        self.store.update_conv(conv_id, human_takeover=0)
         return self.store.get_conv(conv_id)
 
     # ---------------------------------------------------------------- helpers
