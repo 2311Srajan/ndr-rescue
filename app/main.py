@@ -38,21 +38,24 @@ _clients: dict[str, DelliveryTMS] = {}
 _clients_lock = threading.Lock()
 
 
-_fake = None
-if os.environ.get("FAKE_TMS") == "1":  # local demo when the sandbox is unreachable
-    import json as _json
-    import httpx as _httpx
-    from .fake_tms import FakeTMS
-    _events = [_json.loads(l) for l in open(Path(__file__).parent.parent / "data" / "ndr_events.jsonl")]
-    _fake = FakeTMS(_events, error_rate=float(os.environ.get("FAKE_ERROR_RATE", "0.1")),
-                    lose_write_rate=float(os.environ.get("FAKE_LOSE_WRITE_RATE", "0.2")))
+import json as _json
+import random as _random
+import httpx as _httpx
+from .fake_tms import FakeTMS
+
+# Built-in flaky TMS (seeded with the 2,000 pilot NDRs). Used for every key when FAKE_TMS=1,
+# and always for the key "demo", so the live app can be shown even if the sandbox is down.
+_events = [_json.loads(l) for l in open(Path(__file__).parent.parent / "data" / "ndr_events.jsonl")]
+_fake = FakeTMS(_events, error_rate=float(os.environ.get("FAKE_ERROR_RATE", "0.1")),
+                lose_write_rate=float(os.environ.get("FAKE_LOSE_WRITE_RATE", "0.2")))
+DEMO_KEY = "demo"
 
 
 def tms_for_key(key: str) -> DelliveryTMS:
     """One client (and one rate-limit bucket) per TMS key."""
     with _clients_lock:
         if key not in _clients:
-            if _fake is not None:
+            if os.environ.get("FAKE_TMS") == "1" or key == DEMO_KEY:
                 _clients[key] = DelliveryTMS("https://fake.tms", key, transport=_httpx.MockTransport(_fake),
                                              rate_per_min=600)
             else:
@@ -131,6 +134,18 @@ def chat_send(conv_id: str, body: MsgBody):
 def require_ops(x_ops_token: Optional[str] = Header(None), token: Optional[str] = Query(None)):
     if OPS_TOKEN and OPS_TOKEN not in (x_ops_token, token):
         raise HTTPException(401, "ops token required")
+
+
+@app.post("/api/demo/start")
+def demo_start():
+    """Starts a conversation for a random pilot NDR on the built-in TMS (key "demo")."""
+    for _ in range(20):
+        ev = _random.choice(_events)
+        if not store.open_conv_for_awb(ev["awb"]):
+            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev)
+            return {"conversation_id": out["conversation_id"], "chat_url": f"/chat/{out['conversation_id']}",
+                    "reason": ev["reason_code"]}
+    raise HTTPException(409, "no fresh demo NDR found")
 
 
 @app.get("/ops", response_class=HTMLResponse, include_in_schema=False)
@@ -256,8 +271,21 @@ def reminder_loop():
         time.sleep(30)
 
 
+def keepalive_loop():
+    """Free hosting sleeps after ~15 idle minutes; ping ourselves so tests don't hit a cold start."""
+    url = os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL")
+    while url:
+        time.sleep(float(os.environ.get("KEEPALIVE_SECONDS", "600")))
+        try:
+            _httpx.get(url.rstrip("/") + "/healthz", timeout=20)
+        except Exception as e:
+            log.warning("keepalive failed: %s", e)
+
+
 @app.on_event("startup")
 def _start_workers():
+    if os.environ.get("KEEPALIVE", "1") == "1":
+        threading.Thread(target=keepalive_loop, daemon=True).start()
     if os.environ.get("TMS_API_KEY") and os.environ.get("POLLER", "1") == "1":
         threading.Thread(target=poll_loop, daemon=True).start()
     threading.Thread(target=reminder_loop, daemon=True).start()

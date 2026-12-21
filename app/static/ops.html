@@ -43,7 +43,7 @@
 </style>
 </head>
 <body>
-<header><h1>Dellivery · NDR rescue desk</h1><span class="muted" id="updated"></span></header>
+<header><h1>Dellivery · NDR rescue desk</h1><span><button id="demo" title="Starts a chat for a random pilot NDR on the built-in test TMS">Start demo chat</button> <span class="muted" id="updated"></span></span></header>
 <section class="kpis" id="kpis"></section>
 <main>
   <section class="panel">
@@ -113,6 +113,10 @@ async function show(){
     });
   }
 }
+$("demo").onclick = async () => {
+  const r = await fetch("/api/demo/start", {method:"POST", headers:H}); const d = await r.json();
+  if (d.chat_url) { window.open(d.chat_url, "_blank"); selected = d.conversation_id; tick(); }
+};
 function tick(){ kpis(); list(); if (selected) show(); }
 tick(); setInterval(tick, 5000);
 </script>
