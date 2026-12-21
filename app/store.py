@@ -1,8 +1,14 @@
-"""SQLite storage: conversations, messages, per-shipment timeline, opt-outs."""
+"""Storage: conversations, messages, per-shipment timeline, opt-outs.
+
+Postgres when DATABASE_URL is set (data survives restarts and redeploys), SQLite otherwise
+(tests, local runs). Both use the same SQL; the few differences are translated in _sql().
+"""
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -43,19 +49,65 @@ def mask_phone(phone: Optional[str]) -> str:
     return ("XXXXXX" + p[-4:]) if len(p) >= 4 else "XXXX"
 
 
-class Store:
-    def __init__(self, path: str = "ndr.db"):
-        self.db = sqlite3.connect(path, check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
-        self.lock = threading.RLock()
-        with self.lock:
-            self.db.executescript(SCHEMA)
+class _Result:
+    """Same interface for SQLite and Postgres results: fetchone / fetchall / iteration."""
 
-    def _x(self, sql: str, args=()) -> sqlite3.Cursor:
+    def __init__(self, rows: list):
+        self.rows = rows
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class Store:
+    def __init__(self, path: str = "ndr.db", url: Optional[str] = None):
+        url = url if url is not None else os.environ.get("DATABASE_URL", "")
+        self.pg = url.startswith(("postgres://", "postgresql://"))
+        self.lock = threading.RLock()
+        if self.pg:
+            import psycopg
+            from psycopg.rows import dict_row
+            self._psycopg = psycopg
+            self._url, self._dict_row = url, dict_row
+            self.db = psycopg.connect(url, row_factory=dict_row, autocommit=True)
+            for stmt in [x for x in _pg_schema(SCHEMA).split(";") if x.strip()]:
+                self.db.execute(stmt)
+            for col in ("city TEXT",):  # columns added after the first deploy
+                self.db.execute(f"ALTER TABLE conversations ADD COLUMN IF NOT EXISTS {col}")
+        else:
+            self.db = sqlite3.connect(path, check_same_thread=False)
+            self.db.row_factory = sqlite3.Row
+            with self.lock:
+                self.db.executescript(SCHEMA)
+
+    def _sql(self, sql: str) -> str:
+        if not self.pg:
+            return sql
+        sql = sql.replace("INSERT OR IGNORE INTO optouts VALUES (?,?)",
+                          "INSERT INTO optouts VALUES (?,?) ON CONFLICT DO NOTHING")
+        return sql.replace("?", "%s")
+
+    def _x(self, sql: str, args=()) -> _Result:
         with self.lock:
+            if self.pg:
+                for attempt in range(2):  # reconnect once if the server dropped us
+                    try:
+                        cur = self.db.execute(self._sql(sql), tuple(args))
+                        return _Result(cur.fetchall() if cur.description else [])
+                    except self._psycopg.OperationalError:
+                        if attempt:
+                            raise
+                        self.db = self._psycopg.connect(self._url, row_factory=self._dict_row,
+                                                        autocommit=True)
             cur = self.db.execute(sql, args)
             self.db.commit()
-            return cur
+            return _Result(cur.fetchall())
 
     # conversations
     def create_conv(self, row: dict) -> None:
@@ -131,6 +183,12 @@ class Store:
 
     def is_opted_out(self, phone_hash: str) -> bool:
         return self._x("SELECT 1 FROM optouts WHERE phone_hash=?", (phone_hash,)).fetchone() is not None
+
+
+def _pg_schema(schema: str) -> str:
+    return (schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+            .replace("llm_cost_inr REAL", "llm_cost_inr DOUBLE PRECISION")
+            .replace("cod_amount REAL", "cod_amount DOUBLE PRECISION"))
 
 
 def _row(r) -> Optional[dict]:

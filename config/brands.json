@@ -12,7 +12,8 @@
       "hi",
       "ta"
     ],
-    "max_reattempt_days": 3
+    "max_reattempt_days": 3,
+    "tone": "friendly"
   },
   "boAt": {
     "allowed_actions": [
@@ -27,7 +28,8 @@
       "hi",
       "ta"
     ],
-    "max_reattempt_days": 3
+    "max_reattempt_days": 3,
+    "tone": "friendly"
   },
   "Wakefit": {
     "_note": "Large items: no same-day re-attempt",
@@ -44,6 +46,23 @@
       "ta"
     ],
     "min_reattempt_days": 1,
+    "max_reattempt_days": 3,
+    "tone": "formal"
+  },
+  "Plum": {
+    "tone": "formal",
+    "allowed_actions": [
+      "reattempt",
+      "address_update",
+      "prepaid",
+      "rto"
+    ],
+    "languages": [
+      "en",
+      "hinglish",
+      "hi",
+      "ta"
+    ],
     "max_reattempt_days": 3
   }
 }

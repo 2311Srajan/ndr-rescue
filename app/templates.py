@@ -225,3 +225,18 @@ def render(key: str, lang: str, **kw) -> str:
 def fmt_date(d, lang: str) -> str:
     lang = lang if lang in WEEKDAY_NAMES else "en"
     return f"{WEEKDAY_NAMES[lang][d.weekday()]} {d.day} {d.strftime('%b')}"
+
+
+def formal(text: str, lang: str, name: str) -> str:
+    """Brand tone "formal": respectful greeting, no casual words."""
+    if not name:
+        return text
+    swaps = {
+        "en": [(f"Hi {name},", f"Dear {name},"), ("Thank you!", "Thank you."), ("Sure.", "Certainly.")],
+        "hinglish": [(f"Namaste {name},", f"Namaste {name} ji,"), ("Zaroor.", "Ji zaroor.")],
+        "hi": [(f"नमस्ते {name},", f"नमस्ते {name} जी,")],
+        "ta": [(f"வணக்கம் {name},", f"வணக்கம் {name} அவர்களே,")],
+    }
+    for a, b in swaps.get(lang, []):
+        text = text.replace(a, b)
+    return text

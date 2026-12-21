@@ -161,3 +161,11 @@ def test_restart_does_not_duplicate_conversation(env):
 def test_pii_masked():
     s = mask("Call me on 9876543210, Flat 302, pincode 560038, I am Ravi", names=("Ravi",))
     assert "9876543210" not in s and "560038" not in s and "302" not in s and "Ravi" not in s
+
+
+def test_brand_formal_tone_and_languages(env):
+    agent, fake = env([ndr(), {**ndr(awb="A2", lang="hi"), "brand": "EnglishOnlyBrand"}])
+    agent.brand_config = {"_default": {"tone": "friendly", "languages": ["en", "hinglish", "hi", "ta"]},
+                          "boAt": {"tone": "formal"}, "EnglishOnlyBrand": {"languages": ["en"]}}
+    assert agent.start("A1", "k")["messages"][0]["text"].startswith("Dear Ravi,")
+    assert agent.start("A2", "k")["messages"][0]["text"].startswith("Hi Ravi,")

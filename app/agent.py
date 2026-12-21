@@ -45,14 +45,14 @@ class Agent:
 
     # ------------------------------------------------------------------ start
     def start(self, awb: str, tms_key: str, ndr: Optional[dict] = None) -> dict:
+        existing = self.store.open_conv_for_awb(awb)
+        if existing and existing["state"] in OPEN_STATES and existing["tms_key"] == tms_key:
+            return {"conversation_id": existing["id"], "messages": []}
         tms = self.tms_for_key(tms_key)
         if ndr is None:
             ndr = tms.ndr_for_awb(awb)
         cust = ndr.get("customer") or {}
         phone_hash = hash_phone(cust.get("phone"))
-        existing = self.store.open_conv_for_awb(awb)
-        if existing and existing["state"] in OPEN_STATES:
-            return {"conversation_id": existing["id"], "messages": []}
 
         conv_id = "c_" + uuid.uuid4().hex[:12]
         lang = _lang_from_pref(cust.get("preferred_language"))
@@ -361,7 +361,14 @@ class Agent:
         base = {"name": conv.get("customer_name") or "", "brand": conv.get("brand") or "",
                 "item": conv.get("item") or "order", "amount": f"{amount:g}",
                 "ops_contact": self.ops_contact}
-        return tpl.render(key, self._lang(conv), **{**base, **kw}).replace("  ", " ")
+        lang = self._lang(conv)
+        b = self.brand(conv)
+        if lang not in b.get("languages", [lang]):
+            lang = "en" if "en" in b.get("languages", []) else lang
+        text = tpl.render(key, lang, **{**base, **kw}).replace("  ", " ")
+        if b.get("tone") == "formal":
+            text = tpl.formal(text, lang, base["name"])
+        return text
 
     def _send(self, conv_id: str, awb: str, text: str) -> None:
         c = self.store.get_conv(conv_id)

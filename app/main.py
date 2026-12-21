@@ -235,29 +235,60 @@ def metrics(convs: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- NDR intake
-class WebhookBody(BaseModel):
-    awb: str
-    tms_api_key: Optional[str] = None
+WEBHOOK_TOKEN = os.environ.get("WEBHOOK_TOKEN", "")
 
 
 @app.post("/api/webhooks/ndr")
-def webhook(body: WebhookBody):
-    """The TMS webhook drops events sometimes, so the poller below is the safety net."""
-    key = body.tms_api_key or os.environ.get("TMS_API_KEY")
+def webhook(body: dict, token: Optional[str] = Query(None)):
+    """Receives the TMS's ndr.created events.
+
+    The webhook drops events sometimes (per the TMS team), so the poller is the safety net.
+    Accepts {"event": "ndr.created", "data": {...ndr}} and a few close variants.
+    """
+    if WEBHOOK_TOKEN and token != WEBHOOK_TOKEN:
+        raise HTTPException(401, "bad webhook token")
+    key = body.get("tms_api_key") or os.environ.get("TMS_API_KEY")
     if not key:
-        raise HTTPException(400, "no TMS key")
-    out = agent.start(body.awb, key)
+        raise HTTPException(400, "no TMS key configured")
+    ndr = body.get("data") or body.get("ndr") or body.get("payload") or body
+    if isinstance(ndr, list):
+        ndr = ndr[0] if ndr else {}
+    awb = ndr.get("awb") or body.get("awb")
+    if not awb:
+        raise HTTPException(400, "no awb in event")
+    full = ndr if ndr.get("reason_code") and ndr.get("customer") else None
+    out = agent.start(awb, key, ndr=full)
+    store.event(awb, out["conversation_id"], "webhook_received", {"event": body.get("event")})
     return {"conversation_id": out["conversation_id"]}
 
 
+def register_webhook():
+    """Ask the TMS to push ndr.created events to us (POST /v1/webhooks)."""
+    key, base = os.environ.get("TMS_API_KEY"), os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL")
+    if not (key and base) or os.environ.get("REGISTER_WEBHOOK", "1") != "1":
+        return
+    url = base.rstrip("/") + "/api/webhooks/ndr" + (f"?token={WEBHOOK_TOKEN}" if WEBHOOK_TOKEN else "")
+    try:
+        tms_for_key(key).request("POST", "/v1/webhooks", json={"url": url})
+        log.info("webhook registered")
+    except Exception as e:
+        log.warning("webhook registration failed: %s", e)
+
+
 def poll_loop():
+    """Safety net for dropped webhooks: start a conversation for every open NDR we haven't seen."""
     key = os.environ.get("TMS_API_KEY")
     every = float(os.environ.get("POLL_SECONDS", "60"))
+    max_new = int(os.environ.get("POLL_MAX_NEW", "25"))  # per cycle, to stay gentle on 30 req/min
     while key:
         try:
+            started = 0
             for ev in tms_for_key(key).list_ndr_events():
+                if started >= max_new:
+                    break
                 if not store.open_conv_for_awb(ev["awb"]):
                     agent.start(ev["awb"], key, ndr=ev)
+                    started += 1
         except Exception as e:  # keep polling whatever happens
             log.warning("poll failed: %s", e)
         time.sleep(every)
@@ -287,6 +318,7 @@ def keepalive_loop():
 def _start_workers():
     if os.environ.get("KEEPALIVE", "1") == "1":
         threading.Thread(target=keepalive_loop, daemon=True).start()
+    threading.Thread(target=register_webhook, daemon=True).start()
     if os.environ.get("TMS_API_KEY") and os.environ.get("POLLER", "1") == "1":
         threading.Thread(target=poll_loop, daemon=True).start()
     threading.Thread(target=reminder_loop, daemon=True).start()
