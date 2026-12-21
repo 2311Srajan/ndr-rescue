@@ -1,0 +1,269 @@
+"""HTTP API: eval hooks, customer chat, ops console, NDR intake (poller + webhook)."""
+from __future__ import annotations
+
+import logging
+import os
+import statistics
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from pydantic import BaseModel
+
+from .agent import Agent
+from .llm import make_llm
+from .pii import PIIFilter
+from .store import Store
+from .tms_client import DelliveryTMS, TMSError
+
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
+logging.getLogger().addFilter(PIIFilter())
+for h in logging.getLogger().handlers:
+    h.addFilter(PIIFilter())
+log = logging.getLogger("api")
+
+TMS_BASE_URL = os.environ.get("TMS_BASE_URL", "https://d1koyi9gmfyw6w.cloudfront.net")
+EVAL_HOOKS = os.environ.get("EVAL_HOOKS", "0") == "1"
+OPS_TOKEN = os.environ.get("OPS_TOKEN", "")
+REMINDER_MIN = float(os.environ.get("REMINDER_MINUTES", "30"))
+HANDOFF_MIN = float(os.environ.get("HANDOFF_MINUTES", "120"))
+STATIC = Path(__file__).parent / "static"
+
+store = Store(os.environ.get("DB_PATH", "ndr.db"))
+_clients: dict[str, DelliveryTMS] = {}
+_clients_lock = threading.Lock()
+
+
+_fake = None
+if os.environ.get("FAKE_TMS") == "1":  # local demo when the sandbox is unreachable
+    import json as _json
+    import httpx as _httpx
+    from .fake_tms import FakeTMS
+    _events = [_json.loads(l) for l in open(Path(__file__).parent.parent / "data" / "ndr_events.jsonl")]
+    _fake = FakeTMS(_events, error_rate=float(os.environ.get("FAKE_ERROR_RATE", "0.1")),
+                    lose_write_rate=float(os.environ.get("FAKE_LOSE_WRITE_RATE", "0.2")))
+
+
+def tms_for_key(key: str) -> DelliveryTMS:
+    """One client (and one rate-limit bucket) per TMS key."""
+    with _clients_lock:
+        if key not in _clients:
+            if _fake is not None:
+                _clients[key] = DelliveryTMS("https://fake.tms", key, transport=_httpx.MockTransport(_fake),
+                                             rate_per_min=600)
+            else:
+                _clients[key] = DelliveryTMS(TMS_BASE_URL, key)
+        return _clients[key]
+
+
+import json as _j
+_brands = _j.load(open(Path(__file__).parent.parent / "config" / "brands.json"))
+agent = Agent(store, tms_for_key, llm=make_llm(), brand_config=_brands,
+              ops_contact=os.environ.get("OPS_CONTACT", "Dellivery support, 1800-000-000"))
+app = FastAPI(title="Dellivery NDR Rescue")
+
+
+# ------------------------------------------------------------------ eval hooks
+class StartBody(BaseModel):
+    awb: str
+    tms_api_key: str
+
+
+class MsgBody(BaseModel):
+    text: str
+
+
+def require_eval():
+    if not EVAL_HOOKS:
+        raise HTTPException(404, "eval hooks disabled (set EVAL_HOOKS=1)")
+
+
+@app.post("/api/eval/conversations", dependencies=[Depends(require_eval)])
+def eval_start(body: StartBody):
+    try:
+        out = agent.start(body.awb, body.tms_api_key)
+    except TMSError as e:
+        raise HTTPException(502, f"TMS error: {e}")
+    return {"conversation_id": out["conversation_id"], "messages": out["messages"]}
+
+
+@app.post("/api/eval/conversations/{conv_id}/messages", dependencies=[Depends(require_eval)])
+def eval_message(conv_id: str, body: MsgBody):
+    try:
+        return agent.receive(conv_id, body.text)
+    except KeyError:
+        raise HTTPException(404, "conversation not found")
+
+
+# --------------------------------------------------------------- customer chat
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/ops")
+
+
+@app.get("/chat/{conv_id}", response_class=HTMLResponse, include_in_schema=False)
+def chat_page(conv_id: str):
+    return FileResponse(STATIC / "chat.html")
+
+
+@app.get("/api/chat/{conv_id}")
+def chat_get(conv_id: str):
+    c = store.get_conv(conv_id)
+    if not c:
+        raise HTTPException(404)
+    return {"brand": c["brand"], "state": c["state"],
+            "messages": [m for m in store.messages(conv_id)]}
+
+
+@app.post("/api/chat/{conv_id}/messages")
+def chat_send(conv_id: str, body: MsgBody):
+    try:
+        return agent.receive(conv_id, body.text)
+    except KeyError:
+        raise HTTPException(404)
+
+
+# ------------------------------------------------------------------ ops console
+def require_ops(x_ops_token: Optional[str] = Header(None), token: Optional[str] = Query(None)):
+    if OPS_TOKEN and OPS_TOKEN not in (x_ops_token, token):
+        raise HTTPException(401, "ops token required")
+
+
+@app.get("/ops", response_class=HTMLResponse, include_in_schema=False)
+def ops_page():
+    return FileResponse(STATIC / "ops.html")
+
+
+@app.get("/api/ops/conversations", dependencies=[Depends(require_ops)])
+def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
+             brand: Optional[str] = None, language: Optional[str] = None,
+             q: Optional[str] = None):
+    rows = store.list_convs(state, reason, brand, language, q)
+    keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
+            "created_at", "human_takeover", "phone_masked", "customer_name")
+    return [{k: r[k] for k in keep} for r in rows]
+
+
+@app.get("/api/ops/conversations/{conv_id}", dependencies=[Depends(require_ops)])
+def ops_get(conv_id: str):
+    c = store.get_conv(conv_id)
+    if not c:
+        raise HTTPException(404)
+    c.pop("tms_key", None)
+    c.pop("phone_hash", None)
+    return {"conversation": c, "messages": store.messages(conv_id),
+            "timeline": store.timeline(c["awb"])}
+
+
+class HumanBody(BaseModel):
+    agent: str = "desk"
+    text: Optional[str] = None
+    action: Optional[str] = None
+    payload: dict = {}
+
+
+@app.post("/api/ops/conversations/{conv_id}/takeover", dependencies=[Depends(require_ops)])
+def ops_takeover(conv_id: str, body: HumanBody):
+    agent.takeover(conv_id, body.agent)
+    return {"ok": True}
+
+
+@app.post("/api/ops/conversations/{conv_id}/send", dependencies=[Depends(require_ops)])
+def ops_send(conv_id: str, body: HumanBody):
+    try:
+        agent.human_send(conv_id, body.agent, body.text or "")
+    except PermissionError as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/ops/conversations/{conv_id}/resolve", dependencies=[Depends(require_ops)])
+def ops_resolve(conv_id: str, body: HumanBody):
+    if body.action not in ("reattempt", "address_update", "prepaid", "rto"):
+        raise HTTPException(400, "action must be reattempt, address_update, prepaid or rto")
+    return agent.human_resolve(conv_id, body.agent, body.action, body.payload)
+
+
+@app.get("/api/ops/metrics", dependencies=[Depends(require_ops)])
+def ops_metrics():
+    return metrics(store.all_convs())
+
+
+def metrics(convs: list[dict]) -> dict:
+    contacted = [c for c in convs if (c["msgs_sent"] or 0) > 0]
+    replied = [c for c in contacted if c["last_customer_at"]]
+    resolved = [c for c in convs if c["state"] == "resolved"]
+    rescued = [c for c in resolved
+               if (c["outcome"] or {}).get("action") in ("reattempt", "address_update", "prepaid")]
+    ttr = [(datetime.fromisoformat(c["resolved_at"]) - datetime.fromisoformat(c["created_at"])).total_seconds() / 60
+           for c in resolved if c["resolved_at"]]
+    by_state: dict[str, int] = {}
+    for c in convs:
+        by_state[c["state"]] = by_state.get(c["state"], 0) + 1
+    msg_cost = float(os.environ.get("MSG_COST_INR", "0.12"))
+    cost = sum((c["msgs_sent"] or 0) * msg_cost + (c["llm_cost_inr"] or 0) for c in convs)
+    return {
+        "ndrs": len(convs), "contacted": len(contacted), "replied": len(replied),
+        "resolved": len(resolved), "rescued": len(rescued),
+        "rescued_pct": round(100 * len(rescued) / max(1, len(contacted)), 1),
+        "rto_confirmed": sum(1 for c in resolved if (c["outcome"] or {}).get("action") == "rto"),
+        "median_minutes_to_resolve": round(statistics.median(ttr), 1) if ttr else None,
+        "by_state": by_state,
+        "cost_inr_total": round(cost, 2),
+        "cost_inr_per_rescue": round(cost / max(1, len(rescued)), 2),
+    }
+
+
+# ---------------------------------------------------------------- NDR intake
+class WebhookBody(BaseModel):
+    awb: str
+    tms_api_key: Optional[str] = None
+
+
+@app.post("/api/webhooks/ndr")
+def webhook(body: WebhookBody):
+    """The TMS webhook drops events sometimes, so the poller below is the safety net."""
+    key = body.tms_api_key or os.environ.get("TMS_API_KEY")
+    if not key:
+        raise HTTPException(400, "no TMS key")
+    out = agent.start(body.awb, key)
+    return {"conversation_id": out["conversation_id"]}
+
+
+def poll_loop():
+    key = os.environ.get("TMS_API_KEY")
+    every = float(os.environ.get("POLL_SECONDS", "60"))
+    while key:
+        try:
+            for ev in tms_for_key(key).list_ndr_events():
+                if not store.open_conv_for_awb(ev["awb"]):
+                    agent.start(ev["awb"], key, ndr=ev)
+        except Exception as e:  # keep polling whatever happens
+            log.warning("poll failed: %s", e)
+        time.sleep(every)
+
+
+def reminder_loop():
+    while True:
+        try:
+            agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN))
+        except Exception as e:
+            log.warning("tick failed: %s", e)
+        time.sleep(30)
+
+
+@app.on_event("startup")
+def _start_workers():
+    if os.environ.get("TMS_API_KEY") and os.environ.get("POLLER", "1") == "1":
+        threading.Thread(target=poll_loop, daemon=True).start()
+    threading.Thread(target=reminder_loop, daemon=True).start()
+
+
+@app.get("/healthz")
+def health():
+    return {"ok": True, "eval_hooks": EVAL_HOOKS, "llm": agent.llm is not None,
+            "time": datetime.now(timezone.utc).isoformat()}

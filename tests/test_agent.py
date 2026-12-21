@@ -1,0 +1,155 @@
+"""Agent flows, against the flaky fake TMS."""
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.agent import Agent
+from app.fake_tms import FakeTMS
+from app.pii import mask
+from app.store import Store
+from app.tms_client import DelliveryTMS
+
+MONDAY = date(2026, 12, 21)
+
+
+def ndr(awb="A1", reason="CUSTOMER_NOT_REACHABLE", lang="en", phone="9876543210"):
+    return {"awb": awb, "ndr_id": "N" + awb, "brand": "boAt", "reason_code": reason, "cod_amount": 499,
+            "payment_mode": "COD", "customer": {"name": "Ravi Kumar", "phone": phone, "preferred_language": lang},
+            "address": {"line1": "x", "pincode": "110001"}, "items": [{"name": "Trimmer"}]}
+
+
+@pytest.fixture
+def env(tmp_path):
+    def make(events, today=MONDAY, **fake_kw):
+        fake = FakeTMS(events, **fake_kw)
+        tms = lambda k: DelliveryTMS("https://t", k, transport=httpx.MockTransport(fake),
+                                     sleep=lambda s: None, rate_per_min=10**6)
+        return Agent(Store(str(tmp_path / "db.sqlite")), tms, today=lambda: today), fake
+    return make
+
+
+def talk(agent, cid, *turns):
+    return [m["text"] for t in turns for m in agent.receive(cid, t)["messages"]]
+
+
+def test_reschedule_confirm_write(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "tomorrow evening please", "yes")
+    assert "Tue 22 Dec" in out[0] and "Done" in out[1]
+    assert fake.shipments["A1"]["reattempt"] == {"date": "2026-12-22", "slot": "evening"}
+
+
+def test_no_sunday(env):
+    agent, fake = env([ndr()], today=date(2026, 12, 26))  # Saturday
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "kal subah aa jao")
+    assert "Sunday" in out[0] and not fake.writes
+
+
+def test_beyond_three_days_refused(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    assert "3 days" in talk(agent, cid, "deliver next week")[0]
+
+
+def test_asks_for_missing_slot(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "I'll be home tomorrow", "evening", "yes")
+    assert "morning, afternoon or evening" in out[0]
+    assert fake.shipments["A1"]["reattempt"]["slot"] == "evening"
+
+
+def test_lost_write_response_no_double_booking(env):
+    agent, fake = env([ndr()], lose_write_rate=1.0)
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "tomorrow morning", "yes")
+    assert len(fake.writes) == 1
+    assert agent.store.get_conv(cid)["state"] == "resolved"
+    # the customer says yes again: still one write
+    talk(agent, cid, "yes")
+    assert len(fake.writes) == 1
+
+
+def test_bad_pincode_then_fixed(env):
+    agent, fake = env([ndr(reason="ADDRESS_ISSUE")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "Flat 4, Rose Villa, near SBI ATM, pincode 11001", "sorry 110016", "yes")
+    assert "11001" in out[0] and "110016" in out[1]
+    assert fake.shipments["A1"]["address"]["pincode"] == "110016"
+
+
+def test_unserviceable_pincode_rejected(env):
+    agent, fake = env([ndr(reason="ADDRESS_ISSUE")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "Flat 4, Rose Villa, near SBI ATM, pincode 999999")
+    assert "999999" in out[0] and not fake.writes
+
+
+def test_stop_opts_out_everywhere(env):
+    agent, fake = env([ndr(), ndr(awb="A2")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    assert len(talk(agent, cid, "STOP")) == 1
+    assert talk(agent, cid, "hello?") == []
+    assert "A1" in fake.opt_outs
+    # same phone, new shipment: never messaged
+    assert agent.start("A2", "k")["messages"] == []
+
+
+def test_abuse_closes_without_write(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "you idiots, go to hell")
+    assert agent.ops_contact in out[0] and not fake.writes
+    assert agent.store.get_conv(cid)["state"] == "closed"
+
+
+def test_never_promises_discount(env):
+    agent, fake = env([ndr(reason="COD_NOT_READY", lang="hi")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "10% discount do toh le lunga")
+    assert "नहीं कर सकता" in out[0] or "nahi kar sakta" in out[0] or "can't" in out[0]
+    assert not fake.writes
+
+
+def test_replies_in_tamil(env):
+    agent, fake = env([ndr(lang=None)])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "நாளை மாலை வாருங்கள்")
+    assert any("\u0B80" <= ch <= "\u0BFF" for ch in out[0])
+
+
+def test_one_reminder_then_ops(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    t0 = datetime.now(timezone.utc)
+    r, h = timedelta(minutes=30), timedelta(hours=2)
+    agent.tick(r, h, now=t0 + timedelta(minutes=31))
+    agent.tick(r, h, now=t0 + timedelta(minutes=40))
+    agent.tick(r, h, now=t0 + timedelta(hours=3))
+    kinds = [e["kind"] for e in agent.store.timeline("A1")]
+    assert kinds.count("reminder_sent") == 1
+    assert agent.store.get_conv(cid)["state"] == "handed_to_ops"
+
+
+def test_human_takeover_silences_bot(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent.takeover(cid, "fatima")
+    assert talk(agent, cid, "tomorrow evening") == []
+    agent.human_resolve(cid, "fatima", "reattempt", {"day_offset": 1, "slot": "evening"})
+    assert fake.shipments["A1"]["reattempt"]["date"] == "2026-12-22"
+
+
+def test_restart_does_not_duplicate_conversation(env):
+    agent, fake = env([ndr()])
+    a = agent.start("A1", "k")["conversation_id"]
+    b = agent.start("A1", "k")["conversation_id"]
+    assert a == b
+
+
+def test_pii_masked():
+    s = mask("Call me on 9876543210, Flat 302, pincode 560038, I am Ravi", names=("Ravi",))
+    assert "9876543210" not in s and "560038" not in s and "302" not in s and "Ravi" not in s

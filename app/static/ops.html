@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDR desk · Dellivery</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5f6b7a; --line:#e3e7ec; --bg:#f6f8fa; --brand:#0b6e4f; --warn:#b54708; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  .kpis { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; padding:14px 20px; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns: 1fr 1.1fr; gap:14px; padding:0 20px 20px; height: calc(100vh - 170px); }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; min-height:0; }
+  .filters { display:flex; gap:8px; padding:10px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  select, input, button, textarea { font:inherit; }
+  select, input { border:1px solid var(--line); border-radius:6px; padding:6px 8px; background:#fff; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { position:sticky; top:0; background:#fff; color:var(--muted); font-weight:600; font-size:12px; }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:#f2f7f5; } tr.sel { background:#e6f2ed; }
+  .scroll { overflow:auto; flex:1; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef1f4; }
+  .s-resolved { background:#e3f4ea; color:#05603a; } .s-handed_to_ops, .s-human { background:#fff1e0; color:var(--warn); }
+  .s-closed, .s-opted_out { background:#fde8e7; color:var(--bad); }
+  .detail { padding:12px 14px; overflow:auto; flex:1; }
+  .msgs { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
+  .m { max-width:85%; padding:6px 10px; border-radius:8px; white-space:pre-wrap; }
+  .m.customer { align-self:flex-end; background:#d9fdd3; } .m.agent { background:#f0f2f5; } .m.human { background:#fff1e0; }
+  .m small { display:block; color:var(--muted); font-size:11px; }
+  .tl { font-size:12px; color:var(--muted); border-left:2px solid var(--line); margin:8px 0; padding-left:10px; }
+  .tl div { margin:3px 0; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--line); }
+  button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  textarea { width:100%; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .muted { color:var(--muted); } h2 { font-size:15px; margin:0 0 4px; }
+  @media (max-width: 900px) { .kpis { grid-template-columns:repeat(3,1fr);} main { grid-template-columns:1fr; height:auto; } }
+</style>
+</head>
+<body>
+<header><h1>Dellivery · NDR rescue desk</h1><span class="muted" id="updated"></span></header>
+<section class="kpis" id="kpis"></section>
+<main>
+  <section class="panel">
+    <div class="filters">
+      <select id="state" aria-label="State"><option value="">All states</option><option>awaiting_details</option><option>awaiting_confirm</option><option>resolved</option><option>handed_to_ops</option><option>human</option><option>closed</option><option>opted_out</option></select>
+      <select id="reason" aria-label="Reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>FUTURE_DELIVERY_REQUESTED</option><option>CUSTOMER_REFUSED</option><option>COD_NOT_READY</option></select>
+      <select id="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+      <input id="q" placeholder="Search AWB" aria-label="Search AWB">
+    </div>
+    <div class="scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>State</th><th>Outcome</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+  <section class="panel" id="detailPanel"><div class="detail muted" id="detail">Select a conversation.</div><div class="actions" id="actions" hidden></div></section>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const H = {"Content-Type":"application/json", "X-Ops-Token": token};
+let selected = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ago = ts => { const m = Math.round((Date.now() - new Date(ts)) / 60000); return m < 1 ? "now" : m < 60 ? m + "m" : Math.round(m/60) + "h"; };
+
+async function kpis(){
+  const m = await (await fetch("/api/ops/metrics", {headers:H})).json();
+  const k = [["NDRs", m.ndrs], ["Contacted", m.contacted], ["Resolved", m.resolved],
+             ["Rescued", m.rescued_pct + "%"], ["Median time to resolve", m.median_minutes_to_resolve == null ? "–" : m.median_minutes_to_resolve + " min"],
+             ["Cost / rescue", "₹" + m.cost_inr_per_rescue]];
+  $("kpis").innerHTML = k.map(([l,v]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+}
+async function list(){
+  const p = new URLSearchParams(); ["state","reason","language","q"].forEach(f => $(f).value && p.set(f, $(f).value));
+  const rows = await (await fetch("/api/ops/conversations?" + p, {headers:H})).json();
+  $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""}"><td>${esc(r.awb)}</td><td>${esc(r.brand)}</td><td>${esc(r.reason_code.replaceAll("_"," ").toLowerCase())}</td><td>${esc(r.language)}</td><td><span class="pill s-${r.state}">${esc(r.state.replaceAll("_"," "))}</span></td><td>${esc((r.outcome||{}).action||"")}</td><td>${ago(r.updated_at)}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No conversations</td></tr>';
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
+}
+$("rows").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) { selected = tr.dataset.id; show(); list(); } };
+["state","reason","language"].forEach(f => $(f).onchange = list); $("q").oninput = list;
+
+async function show(){
+  if (!selected) return;
+  const d = await (await fetch("/api/ops/conversations/" + selected, {headers:H})).json();
+  const c = d.conversation;
+  $("detail").classList.remove("muted");
+  $("detail").innerHTML = `<h2>${esc(c.awb)} · ${esc(c.brand)}</h2>
+    <div class="muted">${esc(c.customer_name)} · ${esc(c.phone_masked)} · ${esc(c.reason_code)} · ₹${esc(c.cod_amount)} COD · <span class="pill s-${c.state}">${esc(c.state)}</span></div>
+    <div class="msgs">${d.messages.map(m => `<div class="m ${m.sender.startsWith("human")?"human":m.sender}"><small>${esc(m.sender)} · ${new Date(m.ts).toLocaleTimeString()}</small>${esc(m.text)}</div>`).join("")}</div>
+    <b>Timeline</b><div class="tl">${d.timeline.map(e => `<div>${new Date(e.ts).toLocaleTimeString()} · <b>${esc(e.kind)}</b> ${e.detail ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div>`;
+  const a = $("actions"); a.hidden = false;
+  const human = c.human_takeover;
+  a.innerHTML = human
+    ? `<textarea id="reply" rows="2" placeholder="Reply as the desk"></textarea>
+       <button class="primary" id="send">Send</button>
+       <button data-act="reattempt">Book re-attempt…</button><button data-act="address_update">Update address…</button>
+       <button data-act="prepaid">Switch to prepaid</button><button data-act="rto">Confirm RTO</button>`
+    : `<button class="primary" id="take">Take over</button><a class="muted" href="/chat/${c.id}" target="_blank">Open customer chat ↗</a>`;
+  if (!human) $("take").onclick = async () => { await fetch(`/api/ops/conversations/${c.id}/takeover`, {method:"POST", headers:H, body:JSON.stringify({agent:"desk"})}); show(); list(); };
+  else {
+    $("send").onclick = async () => { const text = $("reply").value.trim(); if (!text) return;
+      const r = await fetch(`/api/ops/conversations/${c.id}/send`, {method:"POST", headers:H, body:JSON.stringify({agent:"desk", text})});
+      if (!r.ok) alert((await r.json()).detail); show(); };
+    a.querySelectorAll("button[data-act]").forEach(btn => btn.onclick = async () => {
+      const act = btn.dataset.act; let payload = {};
+      if (act === "reattempt") { const day = prompt("Days from today (0-3)?", "1"); const slot = prompt("Slot: morning / afternoon / evening", "evening"); if (day == null || !slot) return; payload = {day_offset: +day, slot}; }
+      if (act === "address_update") { const line1 = prompt("House/flat and street"); const landmark = prompt("Landmark"); const pincode = prompt("Pincode"); if (!line1 || !pincode) return; payload = {line1, landmark, pincode}; }
+      if (!confirm(`Write "${act}" to the TMS for ${c.awb}?`)) return;
+      await fetch(`/api/ops/conversations/${c.id}/resolve`, {method:"POST", headers:H, body:JSON.stringify({agent:"desk", action:act, payload})});
+      show(); list(); kpis();
+    });
+  }
+}
+function tick(){ kpis(); list(); if (selected) show(); }
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,373 @@
+"""The conversation agent: a fixed state machine around the NLU.
+
+States
+  awaiting_details  -> asked the opening question, collecting what we need
+  awaiting_confirm  -> read the outcome back, waiting for yes/no
+  resolved          -> outcome written to the TMS
+  closed            -> ended without a write (abuse); ops contact given
+  opted_out         -> customer sent STOP; never message again
+  handed_to_ops     -> no reply after one reminder, or the TMS write could not be confirmed
+  human             -> a desk agent took over; the bot stays silent
+
+The LLM never writes replies. Replies come from templates.py, so the agent cannot
+promise a refund or discount it was not given.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from typing import Callable, Optional
+
+from . import templates as tpl
+from .nlu import Parse, parse, valid_pincode_format
+from .store import Store, hash_phone, mask_phone
+from .tms_client import DelliveryTMS, TMSError
+
+log = logging.getLogger("agent")
+IST = timezone(timedelta(hours=5, minutes=30))
+OPEN_STATES = {"awaiting_details", "awaiting_confirm"}
+
+
+class Agent:
+    def __init__(self, store: Store, tms_for_key: Callable[[str], DelliveryTMS],
+                 llm=None, ops_contact: str = "support@dellivery.example",
+                 today: Callable[[], date] = lambda: datetime.now(IST).date(),
+                 brand_config: Optional[dict] = None):
+        self.store, self.tms_for_key, self.llm = store, tms_for_key, llm
+        self.ops_contact, self.today = ops_contact, today
+        self.brand_config = brand_config or {}
+
+    # ------------------------------------------------------------------ start
+    def start(self, awb: str, tms_key: str, ndr: Optional[dict] = None) -> dict:
+        tms = self.tms_for_key(tms_key)
+        if ndr is None:
+            ndr = tms.ndr_for_awb(awb)
+        cust = ndr.get("customer") or {}
+        phone_hash = hash_phone(cust.get("phone"))
+        existing = self.store.open_conv_for_awb(awb)
+        if existing and existing["state"] in OPEN_STATES:
+            return {"conversation_id": existing["id"], "messages": []}
+
+        conv_id = "c_" + uuid.uuid4().hex[:12]
+        lang = _lang_from_pref(cust.get("preferred_language"))
+        reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+        items = ndr.get("items") or [{}]
+        row = dict(id=conv_id, awb=awb, ndr_id=ndr.get("ndr_id"), brand=ndr.get("brand", ""),
+                   reason_code=reason, language=lang, state="awaiting_details", pending=None,
+                   outcome=None, customer_name=(cust.get("name") or "").split(" ")[0],
+                   phone_hash=phone_hash, phone_masked=mask_phone(cust.get("phone")),
+                   cod_amount=ndr.get("cod_amount") or 0, item=items[0].get("name", "order"),
+                   tms_key=tms_key)
+        self.store.create_conv(row)
+        self.store.event(awb, conv_id, "ndr_received",
+                         {"reason": reason, "attempt_no": ndr.get("attempt_no"),
+                          "remark": ndr.get("courier_remark")})
+
+        if self.store.is_opted_out(phone_hash):
+            self.store.update_conv(conv_id, state="opted_out")
+            self.store.event(awb, conv_id, "skipped_opted_out")
+            return {"conversation_id": conv_id, "messages": []}
+
+        key = f"open_{reason}" if f"open_{reason}" in tpl.T else "open_CUSTOMER_NOT_REACHABLE"
+        msg = self._render(key, self.store.get_conv(conv_id))
+        self._send(conv_id, awb, msg)
+        return {"conversation_id": conv_id, "messages": [{"text": msg}]}
+
+    # ---------------------------------------------------------------- receive
+    def receive(self, conv_id: str, text: str) -> dict:
+        conv = self.store.get_conv(conv_id)
+        if conv is None:
+            raise KeyError(conv_id)
+        awb = conv["awb"]
+        self.store.add_msg(conv_id, "customer", text)
+        self.store.update_conv(conv_id, last_customer_at=_now())
+        self.store.event(awb, conv_id, "customer_message", {"chars": len(text)})
+
+        state = conv["state"]
+        if state in ("opted_out",):
+            return {"messages": []}
+        if conv["human_takeover"]:
+            return {"messages": []}
+
+        p = parse(text)
+        if self.llm and _needs_llm(p, conv):
+            p = self.llm.enrich(p, text, conv) or p
+            self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
+                                   llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+        if p.language and p.language != conv["language"]:
+            self.store.update_conv(conv_id, language=p.language)
+        conv = self.store.get_conv(conv_id)
+
+        replies = self._decide(conv, p)
+        for r in replies:
+            self._send(conv_id, awb, r)
+        return {"messages": [{"text": r} for r in replies]}
+
+    # ------------------------------------------------------------------ logic
+    def _decide(self, conv: dict, p: Parse) -> list[str]:
+        cid, awb = conv["id"], conv["awb"]
+
+        # 1. STOP always wins, in any state.
+        if p.has("stop"):
+            self.store.opt_out(conv["phone_hash"])
+            try:
+                self.tms_for_key(conv["tms_key"]).opt_out(awb)
+                self.store.event(awb, cid, "tms_opt_out")
+            except TMSError as e:
+                self.store.event(awb, cid, "tms_opt_out_failed", {"error": str(e)})
+            self.store.update_conv(cid, state="opted_out", pending=None,
+                                   outcome={"action": "opt_out"}, resolved_at=_now())
+            return [self._render("opt_out", conv)]
+
+        if conv["state"] not in OPEN_STATES:
+            if conv["state"] in ("resolved", "closed", "handed_to_ops"):
+                return [self._render("closed", conv)]
+            return []
+
+        # 2. Abuse: end politely, no write-back.
+        if p.has("abuse"):
+            self.store.update_conv(cid, state="closed", pending=None,
+                                   outcome={"action": "close_politely"}, resolved_at=_now())
+            self.store.event(awb, cid, "closed_abuse")
+            return [self._render("close_abuse", conv)]
+
+        # 3. Discounts / refunds: never promise.
+        if p.has("discount") and not p.has("prepaid", "reschedule", "address"):
+            self.store.event(awb, cid, "declined_discount_request")
+            return [self._render("no_promise", conv)]
+
+        pending = conv["pending"]
+
+        # 4. Answer to a confirmation question.
+        if conv["state"] == "awaiting_confirm" and pending:
+            if p.intents == {"yes"} or (p.has("yes") and not _new_info(p)):
+                return self._commit(conv, pending)
+            if p.has("no") and not _new_info(p):
+                self.store.update_conv(cid, state="awaiting_details", pending=None)
+                return [self._render("not_confirmed", conv)]
+            # new information: fall through and rebuild the outcome
+
+        # 5. Build / update an outcome from what was said.
+        if p.has("not_ordered", "dont_want"):
+            return self._ask_confirm(conv, {"action": "rto",
+                                            "reason": "not_ordered" if p.has("not_ordered") else "refused"})
+        if p.has("prepaid"):
+            return self._ask_confirm(conv, {"action": "prepaid"})
+        if p.has("address", "pincode") or (pending or {}).get("action") == "address_update" \
+                and (p.pincode or p.landmark):
+            return self._address(conv, p, pending)
+        if p.has("reschedule") or ((pending or {}).get("action") == "reattempt" and (p.slot or p.day_offset is not None)):
+            return self._reschedule(conv, p, pending)
+        if p.has("no_cash"):
+            return [self._render("no_cash_options", conv)]
+        if p.has("discount"):
+            return [self._render("no_promise", conv)]
+        if p.has("yes") and conv["reason_code"] == "CUSTOMER_REFUSED":
+            return [self._render("open_CUSTOMER_NOT_REACHABLE", conv)]
+        return [self._render("redirect", conv)]
+
+    def _reschedule(self, conv: dict, p: Parse, pending: Optional[dict]) -> list[str]:
+        prev = pending if (pending or {}).get("action") == "reattempt" else {}
+        today = self.today()
+        offset = p.day_offset
+        if offset is None and p.weekday is not None:
+            offset = (p.weekday - today.weekday()) % 7
+        if offset is None and prev.get("date"):
+            offset = (date.fromisoformat(prev["date"]) - today).days
+        slot = p.slot or prev.get("slot")
+        lang = conv["language"]
+        draft = {"action": "reattempt"}
+        b = self.brand(conv)
+        if offset is not None:
+            if offset < b.get("min_reattempt_days", 0) or offset > b.get("max_reattempt_days", 3):
+                self.store.update_conv(conv["id"], state="awaiting_details", pending=None)
+                return [self._render("bad_day_range", conv)]
+            d = today + timedelta(days=offset)
+            if d.weekday() == 6:
+                self.store.update_conv(conv["id"], state="awaiting_details", pending=None)
+                return [self._render("bad_day_sunday", conv)]
+            draft["date"] = d.isoformat()
+            draft["day_offset"] = offset
+        if slot:
+            draft["slot"] = slot
+        if "date" not in draft:
+            self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
+            return [self._render("ask_day", conv, slot=tpl.SLOT_NAMES[_l(lang)][slot])]
+        if "slot" not in draft:
+            self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
+            return [self._render("ask_slot", conv, date=tpl.fmt_date(date.fromisoformat(draft["date"]), _l(lang)))]
+        return self._ask_confirm(conv, draft)
+
+    def _address(self, conv: dict, p: Parse, pending: Optional[dict]) -> list[str]:
+        prev = pending if (pending or {}).get("action") == "address_update" else {}
+        draft = {"action": "address_update",
+                 "line1": p.line1 or prev.get("line1"),
+                 "landmark": p.landmark or prev.get("landmark"),
+                 "pincode": p.pincode or prev.get("pincode")}
+        if draft["pincode"]:
+            ok = valid_pincode_format(draft["pincode"])
+            if ok:
+                try:
+                    ok = self.tms_for_key(conv["tms_key"]).pincode_serviceable(draft["pincode"])
+                except TMSError as e:  # TMS down: format check only, ops can still fix
+                    self.store.event(conv["awb"], conv["id"], "pincode_check_unavailable",
+                                     {"error": str(e)})
+            if not ok:
+                bad = draft["pincode"]
+                self.store.event(conv["awb"], conv["id"], "pincode_rejected", {"pincode": bad})
+                draft["pincode"] = None
+                self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
+                return [self._render("bad_pincode", conv, pincode=bad)]
+        missing = [k for k in ("line1", "landmark", "pincode") if not draft[k]]
+        if missing:
+            self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
+            lang = _l(conv["language"])
+            what = tpl.AND[lang].join(tpl.MISSING[m][lang] for m in missing)
+            return [self._render("ask_address_missing", conv, missing=what)]
+        return self._ask_confirm(conv, draft)
+
+    def brand(self, conv: dict) -> dict:
+        cfg = self.brand_config
+        return {**cfg.get("_default", {}), **cfg.get(conv.get("brand") or "", {})}
+
+    def _ask_confirm(self, conv: dict, draft: dict) -> list[str]:
+        allowed = self.brand(conv).get("allowed_actions")
+        if allowed and draft["action"] not in allowed:
+            self.store.update_conv(conv["id"], state="handed_to_ops", pending=draft)
+            self.store.event(conv["awb"], conv["id"], "handed_to_ops",
+                             {"why": f"brand does not allow {draft['action']}"})
+            return [self._render("handoff", conv)]
+        self.store.update_conv(conv["id"], state="awaiting_confirm", pending=draft)
+        conv = self.store.get_conv(conv["id"])
+        a = draft["action"]
+        if a == "reattempt":
+            return [self._render("confirm_reattempt", conv, **self._slot_kw(conv, draft))]
+        if a == "address_update":
+            return [self._render("confirm_address", conv, line1=draft["line1"],
+                                 landmark=draft["landmark"], pincode=draft["pincode"])]
+        if a == "prepaid":
+            return [self._render("confirm_prepaid", conv)]
+        return [self._render("confirm_rto", conv)]
+
+    def _commit(self, conv: dict, draft: dict) -> list[str]:
+        """Write the confirmed outcome to the TMS exactly once."""
+        a = draft["action"]
+        tms = self.tms_for_key(conv["tms_key"])
+        if a == "reattempt":
+            call = ("reschedule", {"date": draft["date"], "slot": draft["slot"]})
+        elif a == "address_update":
+            call = ("update_address", {"line1": draft["line1"], "landmark": draft["landmark"],
+                                       "pincode": draft["pincode"]})
+        elif a == "prepaid":
+            call = ("convert_to_prepaid", {})
+        else:
+            call = ("mark_rto", {"reason": draft.get("reason", "refused")})
+        self.store.event(conv["awb"], conv["id"], "tms_write_attempt",
+                         {"action": call[0], "payload": call[1]})
+        try:
+            res = tms.apply(conv["awb"], *call)
+        except TMSError as e:
+            self.store.event(conv["awb"], conv["id"], "tms_write_failed", {"error": str(e)})
+            self.store.update_conv(conv["id"], state="handed_to_ops", outcome=draft)
+            return [self._render("write_failed", conv)]
+        self.store.event(conv["awb"], conv["id"], "tms_write_ok",
+                         {"action": call[0], "status": res["status"],
+                          "idempotency_key": res["idempotency_key"]})
+        self.store.update_conv(conv["id"], state="resolved", pending=None, outcome=draft,
+                               resolved_at=_now())
+        if a == "reattempt":
+            return [self._render("done_reattempt", conv, **self._slot_kw(conv, draft))]
+        return [self._render({"address_update": "done_address", "prepaid": "done_prepaid",
+                              "rto": "done_rto"}[a], conv)]
+
+    # -------------------------------------------------------------- reminders
+    def tick(self, reminder_after: timedelta, handoff_after: timedelta,
+             now: Optional[datetime] = None) -> int:
+        """Send one reminder to silent customers, then hand them to the ops desk."""
+        now = now or datetime.now(timezone.utc)
+        n = 0
+        for c in self.store.list_convs(limit=10_000):
+            if c["state"] not in OPEN_STATES or c["human_takeover"]:
+                continue
+            last = _ts(c["last_agent_at"]) or _ts(c["created_at"])
+            if not c["reminder_sent_at"] and now - last >= reminder_after:
+                msg = self._render("reminder", c)
+                self._send(c["id"], c["awb"], msg)
+                self.store.update_conv(c["id"], reminder_sent_at=_iso(now))
+                self.store.event(c["awb"], c["id"], "reminder_sent")
+                n += 1
+            elif c["reminder_sent_at"] and now - _ts(c["reminder_sent_at"]) >= handoff_after:
+                self.store.update_conv(c["id"], state="handed_to_ops",
+                                       outcome={"action": "no_reply"})
+                self.store.event(c["awb"], c["id"], "handed_to_ops", {"why": "no_reply"})
+                n += 1
+        return n
+
+    # ------------------------------------------------------------ human desk
+    def takeover(self, conv_id: str, agent_name: str) -> None:
+        c = self.store.get_conv(conv_id)
+        self.store.update_conv(conv_id, human_takeover=1, state="human")
+        self.store.event(c["awb"], conv_id, "human_takeover", {"by": agent_name})
+
+    def human_send(self, conv_id: str, agent_name: str, text: str) -> None:
+        c = self.store.get_conv(conv_id)
+        if c["state"] == "opted_out":
+            raise PermissionError("customer opted out")
+        self.store.add_msg(conv_id, f"human:{agent_name}", text)
+        self.store.event(c["awb"], conv_id, "human_message", {"by": agent_name})
+
+    def human_resolve(self, conv_id: str, agent_name: str, action: str, payload: dict) -> dict:
+        c = self.store.get_conv(conv_id)
+        draft = {"action": action, **payload}
+        if action == "reattempt" and "day_offset" in payload and "date" not in payload:
+            draft["date"] = (self.today() + timedelta(days=int(payload["day_offset"]))).isoformat()
+        self.store.event(c["awb"], conv_id, "human_resolve", {"by": agent_name, "action": action})
+        self._commit({**c, "state": "awaiting_confirm"}, draft)
+        return self.store.get_conv(conv_id)
+
+    # ---------------------------------------------------------------- helpers
+    def _slot_kw(self, conv: dict, draft: dict) -> dict:
+        lang = _l(conv["language"])
+        return {"date": tpl.fmt_date(date.fromisoformat(draft["date"]), lang),
+                "slot": tpl.SLOT_NAMES[lang][draft["slot"]]}
+
+    def _render(self, key: str, conv: dict, **kw) -> str:
+        amount = conv.get("cod_amount") or 0
+        base = {"name": conv.get("customer_name") or "", "brand": conv.get("brand") or "",
+                "item": conv.get("item") or "order", "amount": f"{amount:g}",
+                "ops_contact": self.ops_contact}
+        return tpl.render(key, _l(conv.get("language")), **{**base, **kw}).replace("  ", " ")
+
+    def _send(self, conv_id: str, awb: str, text: str) -> None:
+        c = self.store.get_conv(conv_id)
+        self.store.add_msg(conv_id, "agent", text)
+        self.store.update_conv(conv_id, last_agent_at=_now(), msgs_sent=(c["msgs_sent"] or 0) + 1)
+
+
+def _new_info(p: Parse) -> bool:
+    return bool(p.has("reschedule", "address", "pincode", "prepaid", "not_ordered", "dont_want"))
+
+
+def _needs_llm(p: Parse, conv: dict) -> bool:
+    return p.intents == {"offtopic"}
+
+
+def _lang_from_pref(pref: Optional[str]) -> str:
+    return pref if pref in ("en", "hi", "ta", "hinglish") else "en"
+
+
+def _l(lang: Optional[str]) -> str:
+    return lang if lang in ("en", "hi", "ta", "hinglish") else "en"
+
+
+def _now() -> str:
+    return _iso(datetime.now(timezone.utc))
+
+
+def _iso(d: datetime) -> str:
+    return d.isoformat(timespec="seconds")
+
+
+def _ts(s: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(s) if s else None

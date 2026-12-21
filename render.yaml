@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ndr-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: EVAL_HOOKS
+        value: "1"
+      - key: TMS_BASE_URL
+        value: https://d1koyi9gmfyw6w.cloudfront.net
+      - key: DB_PATH
+        value: /tmp/ndr.db
+      - key: TMS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPS_TOKEN
+        sync: false
