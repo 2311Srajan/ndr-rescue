@@ -77,6 +77,9 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 - `POST /api/eval/conversations` `{"awb", "tms_api_key"}` → `{"conversation_id", "messages": [{"text"}]}`
 - `POST /api/eval/conversations/{id}/messages` `{"text"}` → `{"messages": [{"text"}]}`, returned after any TMS write-back has finished
 
+### Reply language
+The agent understands English, Hinglish, Hindi and Tamil. By default it **replies in English** (`REPLY_LANGUAGE=en`). Set `REPLY_LANGUAGE=auto` to reply in the customer's own language (Hindi and Tamil in their own script); all templates for that are in `app/templates.py`.
+
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
 

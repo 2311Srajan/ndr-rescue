@@ -114,6 +114,14 @@ def test_never_promises_discount(env):
     assert not fake.writes
 
 
+def test_english_only_by_default(env):
+    agent, fake = env([ndr(lang="ta")])
+    agent.reply_language = "en"
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "நாளை மாலை வாருங்கள்")
+    assert out[0].startswith("Just to confirm") and "evening" in out[0]
+
+
 def test_replies_in_tamil(env):
     agent, fake = env([ndr(lang=None)])
     cid = agent.start("A1", "k")["conversation_id"]

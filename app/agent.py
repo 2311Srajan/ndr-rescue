@@ -33,8 +33,10 @@ class Agent:
     def __init__(self, store: Store, tms_for_key: Callable[[str], DelliveryTMS],
                  llm=None, ops_contact: str = "support@dellivery.example",
                  today: Callable[[], date] = lambda: datetime.now(IST).date(),
-                 brand_config: Optional[dict] = None):
+                 brand_config: Optional[dict] = None, reply_language: str = "auto"):
+        """reply_language: "auto" replies in the customer's language; "en" always English."""
         self.store, self.tms_for_key, self.llm = store, tms_for_key, llm
+        self.reply_language = reply_language
         self.ops_contact, self.today = ops_contact, today
         self.brand_config = brand_config or {}
 
@@ -193,10 +195,10 @@ class Agent:
             draft["slot"] = slot
         if "date" not in draft:
             self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
-            return [self._render("ask_day", conv, slot=tpl.SLOT_NAMES[_l(lang)][slot])]
+            return [self._render("ask_day", conv, slot=tpl.SLOT_NAMES[self._lang(conv)][slot])]
         if "slot" not in draft:
             self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
-            return [self._render("ask_slot", conv, date=tpl.fmt_date(date.fromisoformat(draft["date"]), _l(lang)))]
+            return [self._render("ask_slot", conv, date=tpl.fmt_date(date.fromisoformat(draft["date"]), self._lang(conv)))]
         return self._ask_confirm(conv, draft)
 
     def _address(self, conv: dict, p: Parse, pending: Optional[dict]) -> list[str]:
@@ -222,7 +224,7 @@ class Agent:
         missing = [k for k in ("line1", "landmark", "pincode") if not draft[k]]
         if missing:
             self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
-            lang = _l(conv["language"])
+            lang = self._lang(conv)
             what = tpl.AND[lang].join(tpl.MISSING[m][lang] for m in missing)
             return [self._render("ask_address_missing", conv, missing=what)]
         return self._ask_confirm(conv, draft)
@@ -327,8 +329,13 @@ class Agent:
         return self.store.get_conv(conv_id)
 
     # ---------------------------------------------------------------- helpers
+    def _lang(self, conv: dict) -> str:
+        if self.reply_language in ("en", "hinglish", "hi", "ta"):
+            return self.reply_language
+        return _l(conv.get("language"))
+
     def _slot_kw(self, conv: dict, draft: dict) -> dict:
-        lang = _l(conv["language"])
+        lang = self._lang(conv)
         return {"date": tpl.fmt_date(date.fromisoformat(draft["date"]), lang),
                 "slot": tpl.SLOT_NAMES[lang][draft["slot"]]}
 
@@ -337,7 +344,7 @@ class Agent:
         base = {"name": conv.get("customer_name") or "", "brand": conv.get("brand") or "",
                 "item": conv.get("item") or "order", "amount": f"{amount:g}",
                 "ops_contact": self.ops_contact}
-        return tpl.render(key, _l(conv.get("language")), **{**base, **kw}).replace("  ", " ")
+        return tpl.render(key, self._lang(conv), **{**base, **kw}).replace("  ", " ")
 
     def _send(self, conv_id: str, awb: str, text: str) -> None:
         c = self.store.get_conv(conv_id)
