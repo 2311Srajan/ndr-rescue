@@ -169,3 +169,46 @@ def test_brand_formal_tone_and_languages(env):
                           "boAt": {"tone": "formal"}, "EnglishOnlyBrand": {"languages": ["en"]}}
     assert agent.start("A1", "k")["messages"][0]["text"].startswith("Dear Ravi,")
     assert agent.start("A2", "k")["messages"][0]["text"].startswith("Hi Ravi,")
+
+
+def test_voice_call_after_reminder_then_booking_by_voice(env):
+    agent, fake = env([ndr(lang="ta")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    t0 = datetime.now(timezone.utc)
+    r, h, c = timedelta(minutes=30), timedelta(hours=2), timedelta(minutes=15)
+    agent.tick(r, h, now=t0 + timedelta(minutes=31), call_after=c)          # reminder
+    agent.tick(r, h, now=t0 + timedelta(minutes=40), call_after=c)          # too early to call
+    assert agent.store.get_conv(cid)["call_state"] is None
+    agent.tick(r, h, now=t0 + timedelta(minutes=50), call_after=c)          # call placed
+    assert agent.store.get_conv(cid)["call_state"] == "ringing"
+    a = agent.answer_call(cid)
+    assert a["locale"] == "ta-IN" and any("\u0B80" <= ch <= "\u0BFF" for ch in a["say"][0])
+    t1 = agent.voice_turn(cid, "நாளை மாலை வாருங்கள்")
+    t2 = agent.voice_turn(cid, "சரி")
+    assert t2["done"] and fake.shipments["A1"]["next_attempt"] == {"date": "2026-12-22", "slot": "evening"}
+    assert agent.store.get_conv(cid)["call_state"] == "ended"
+    kinds = [e["kind"] for e in agent.store.timeline("A1")]
+    assert kinds.count("reminder_sent") == 1 and "voice_call_placed" in kinds and "voice_call_answered" in kinds
+
+
+def test_missed_call_goes_to_desk(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    t0 = datetime.now(timezone.utc)
+    r, h, c = timedelta(minutes=30), timedelta(hours=2), timedelta(minutes=15)
+    for m in (31, 50, 200):
+        agent.tick(r, h, now=t0 + timedelta(minutes=m), call_after=c)
+    conv = agent.store.get_conv(cid)
+    assert conv["call_state"] == "missed" and conv["state"] == "handed_to_ops"
+
+
+def test_declined_call_and_no_calls_after_stop(env):
+    agent, fake = env([ndr(), ndr(awb="A2", phone="9000000001")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent.place_call(cid, by="desk:fatima")
+    agent.end_call(cid, "declined")
+    assert agent.store.get_conv(cid)["call_state"] == "declined"
+    cid2 = agent.start("A2", "k")["conversation_id"]
+    agent.receive(cid2, "STOP")
+    with pytest.raises(PermissionError):
+        agent.place_call(cid2)

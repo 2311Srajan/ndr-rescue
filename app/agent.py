@@ -80,14 +80,14 @@ class Agent:
         return {"conversation_id": conv_id, "messages": [{"text": msg}]}
 
     # ---------------------------------------------------------------- receive
-    def receive(self, conv_id: str, text: str) -> dict:
+    def receive(self, conv_id: str, text: str, channel: str = "chat") -> dict:
         conv = self.store.get_conv(conv_id)
         if conv is None:
             raise KeyError(conv_id)
         awb = conv["awb"]
-        self.store.add_msg(conv_id, "customer", text)
+        self.store.add_msg(conv_id, "customer", ("🎙️ " if channel == "voice" else "") + text)
         self.store.update_conv(conv_id, last_customer_at=_now())
-        self.store.event(awb, conv_id, "customer_message", {"chars": len(text)})
+        self.store.event(awb, conv_id, "customer_message", {"chars": len(text), "channel": channel})
 
         state = conv["state"]
         if state in ("opted_out",):
@@ -302,8 +302,8 @@ class Agent:
 
     # -------------------------------------------------------------- reminders
     def tick(self, reminder_after: timedelta, handoff_after: timedelta,
-             now: Optional[datetime] = None) -> int:
-        """Send one reminder to silent customers, then hand them to the ops desk."""
+             now: Optional[datetime] = None, call_after: Optional[timedelta] = None) -> int:
+        """Silent customers: one reminder, then (optionally) one voice call, then the ops desk."""
         now = now or datetime.now(timezone.utc)
         n = 0
         for c in self.store.list_convs(limit=10_000):
@@ -317,11 +317,70 @@ class Agent:
                 self.store.event(c["awb"], c["id"], "reminder_sent")
                 n += 1
             elif c["reminder_sent_at"] and now - _ts(c["reminder_sent_at"]) >= handoff_after:
+                if c.get("call_state") == "ringing":
+                    self.store.update_conv(c["id"], call_state="missed")
+                    self.store.event(c["awb"], c["id"], "voice_call_missed")
                 self.store.update_conv(c["id"], state="handed_to_ops",
                                        outcome={"action": "no_reply"})
                 self.store.event(c["awb"], c["id"], "handed_to_ops", {"why": "no_reply"})
                 n += 1
+            elif (call_after is not None and c["reminder_sent_at"] and not c.get("call_state")
+                  and now - _ts(c["reminder_sent_at"]) >= call_after):
+                self.place_call(c["id"], by="auto")
+                n += 1
         return n
+
+    # ------------------------------------------------------------ voice call
+    VOICE_LOCALES = {"en": "en-IN", "hinglish": "hi-IN", "hi": "hi-IN", "ta": "ta-IN", "bn": "bn-IN",
+                     "te": "te-IN", "kn": "kn-IN", "ml": "ml-IN", "gu": "gu-IN"}
+
+    def place_call(self, conv_id: str, by: str = "auto") -> dict:
+        """Ring the customer in their chat (outbound call for customers who don't reply)."""
+        c = self.store.get_conv(conv_id)
+        if c["state"] in ("opted_out", "closed") or self.store.is_opted_out(c["phone_hash"]):
+            raise PermissionError("customer opted out or conversation closed")
+        self.store.update_conv(conv_id, call_state="ringing", call_at=_now())
+        self.store.event(c["awb"], conv_id, "voice_call_placed", {"by": by})
+        return {"call_state": "ringing"}
+
+    def answer_call(self, conv_id: str) -> dict:
+        c = self.store.get_conv(conv_id)
+        if c.get("call_state") not in ("ringing", "active"):
+            raise PermissionError("no call ringing")
+        self.store.update_conv(conv_id, call_state="active")
+        self.store.event(c["awb"], conv_id, "voice_call_answered")
+        c = self.store.get_conv(conv_id)
+        # Say what we need from them now: the pending confirmation, or the opening question.
+        last = [m for m in self.store.messages(conv_id) if m["sender"] == "agent"]
+        if c["state"] == "awaiting_confirm" and last:
+            say = last[-1]["text"]
+        else:
+            key = f"open_{c['reason_code']}" if f"open_{c['reason_code']}" in tpl.T else "open_CUSTOMER_NOT_REACHABLE"
+            say = self._render(key, c)
+        self.store.add_msg(conv_id, "agent", "🎙️ " + say)
+        return {"say": [say], "locale": self.VOICE_LOCALES.get(self._lang(c), "en-IN"),
+                "lang": self._lang(c)}
+
+    def voice_turn(self, conv_id: str, text: str) -> dict:
+        c = self.store.get_conv(conv_id)
+        if c.get("call_state") != "active":
+            raise PermissionError("call not active")
+        out = self.receive(conv_id, text, channel="voice")
+        c = self.store.get_conv(conv_id)
+        done = c["state"] not in OPEN_STATES
+        if done:
+            self.end_call(conv_id, "completed")
+        return {"say": [m["text"] for m in out["messages"]], "done": done,
+                "locale": self.VOICE_LOCALES.get(self._lang(c), "en-IN"), "lang": self._lang(c)}
+
+    def end_call(self, conv_id: str, how: str = "hangup") -> None:
+        c = self.store.get_conv(conv_id)
+        if c.get("call_state") in ("ended", "declined", "missed", None):
+            return
+        state = "declined" if how == "declined" else "ended"
+        self.store.update_conv(conv_id, call_state=state)
+        self.store.event(c["awb"], conv_id, f"voice_call_{'declined' if how == 'declined' else 'ended'}",
+                         {"how": how})
 
     # ------------------------------------------------------------ human desk
     def takeover(self, conv_id: str, agent_name: str) -> None:

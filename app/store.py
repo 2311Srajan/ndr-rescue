@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   phone_hash TEXT, phone_masked TEXT, cod_amount REAL, item TEXT, tms_key TEXT, city TEXT,
   human_takeover INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT,
   last_agent_at TEXT, last_customer_at TEXT, reminder_sent_at TEXT, resolved_at TEXT,
-  llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0
+  llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0,
+  call_state TEXT, call_at TEXT
 );
 CREATE INDEX IF NOT EXISTS conv_awb ON conversations(awb);
 CREATE TABLE IF NOT EXISTS messages (
@@ -34,6 +35,9 @@ CREATE TABLE IF NOT EXISTS timeline (
 CREATE INDEX IF NOT EXISTS tl_awb ON timeline(awb);
 CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 """
+
+
+NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT")
 
 
 def now_iso() -> str:
@@ -78,13 +82,17 @@ class Store:
             self.db = psycopg.connect(url, row_factory=dict_row, autocommit=True)
             for stmt in [x for x in _pg_schema(SCHEMA).split(";") if x.strip()]:
                 self.db.execute(stmt)
-            for col in ("city TEXT",):  # columns added after the first deploy
+            for col in NEW_COLUMNS:  # columns added after the first deploy
                 self.db.execute(f"ALTER TABLE conversations ADD COLUMN IF NOT EXISTS {col}")
         else:
             self.db = sqlite3.connect(path, check_same_thread=False)
             self.db.row_factory = sqlite3.Row
             with self.lock:
                 self.db.executescript(SCHEMA)
+                have = {r[1] for r in self.db.execute("PRAGMA table_info(conversations)")}
+                for col in NEW_COLUMNS:
+                    if col.split()[0] not in have:
+                        self.db.execute(f"ALTER TABLE conversations ADD COLUMN {col}")
 
     def _sql(self, sql: str) -> str:
         if not self.pg:

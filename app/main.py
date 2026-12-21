@@ -31,6 +31,7 @@ EVAL_HOOKS = os.environ.get("EVAL_HOOKS", "0") == "1"
 OPS_TOKEN = os.environ.get("OPS_TOKEN", "")
 REMINDER_MIN = float(os.environ.get("REMINDER_MINUTES", "30"))
 HANDOFF_MIN = float(os.environ.get("HANDOFF_MINUTES", "120"))
+CALL_MIN = float(os.environ.get("CALL_AFTER_MINUTES", "15"))  # after the reminder; 0 = never call
 STATIC = Path(__file__).parent / "static"
 
 store = Store(os.environ.get("DB_PATH", "ndr.db"))
@@ -119,7 +120,7 @@ def chat_get(conv_id: str):
     c = store.get_conv(conv_id)
     if not c:
         raise HTTPException(404)
-    return {"brand": c["brand"], "state": c["state"],
+    return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
             "messages": [m for m in store.messages(conv_id)]}
 
 
@@ -129,6 +130,39 @@ def chat_send(conv_id: str, body: MsgBody):
         return agent.receive(conv_id, body.text)
     except KeyError:
         raise HTTPException(404)
+
+
+# ------------------------------------------------------------------ voice call
+class VoiceBody(BaseModel):
+    text: Optional[str] = None
+    how: Optional[str] = None
+
+
+def _voice(fn, *a):
+    try:
+        return fn(*a)
+    except KeyError:
+        raise HTTPException(404)
+    except PermissionError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/voice/{conv_id}/answer")
+def voice_answer(conv_id: str):
+    return _voice(agent.answer_call, conv_id)
+
+
+@app.post("/api/voice/{conv_id}/turn")
+def voice_turn(conv_id: str, body: VoiceBody):
+    if not (body.text or "").strip():
+        raise HTTPException(400, "empty")
+    return _voice(agent.voice_turn, conv_id, body.text.strip())
+
+
+@app.post("/api/voice/{conv_id}/end")
+def voice_end(conv_id: str, body: VoiceBody):
+    _voice(agent.end_call, conv_id, body.how or "hangup")
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ ops console
@@ -160,7 +194,7 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
              q: Optional[str] = None):
     rows = store.list_convs(state, reason, brand, language, q)
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
-            "created_at", "human_takeover", "phone_masked", "customer_name")
+            "created_at", "human_takeover", "phone_masked", "customer_name", "call_state")
     return [{k: r[k] for k in keep} for r in rows]
 
 
@@ -197,6 +231,11 @@ def ops_send(conv_id: str, body: HumanBody):
     return {"ok": True}
 
 
+@app.post("/api/ops/conversations/{conv_id}/call", dependencies=[Depends(require_ops)])
+def ops_call(conv_id: str, body: HumanBody):
+    return _voice(agent.place_call, conv_id, f"desk:{body.agent}")
+
+
 @app.post("/api/ops/conversations/{conv_id}/resolve", dependencies=[Depends(require_ops)])
 def ops_resolve(conv_id: str, body: HumanBody):
     if body.action not in ("reattempt", "address_update", "prepaid", "rto"):
@@ -229,6 +268,8 @@ def metrics(convs: list[dict]) -> dict:
         "rto_confirmed": sum(1 for c in resolved if (c["outcome"] or {}).get("action") == "rto"),
         "median_minutes_to_resolve": round(statistics.median(ttr), 1) if ttr else None,
         "by_state": by_state,
+        "voice_calls": sum(1 for c in convs if c.get("call_state")),
+        "voice_answered": sum(1 for c in convs if c.get("call_state") in ("active", "ended")),
         "cost_inr_total": round(cost, 2),
         "cost_inr_per_rescue": round(cost / max(1, len(rescued)), 2),
     }
@@ -297,7 +338,8 @@ def poll_loop():
 def reminder_loop():
     while True:
         try:
-            agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN))
+            agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN),
+                       call_after=timedelta(minutes=CALL_MIN) if CALL_MIN > 0 else None)
         except Exception as e:
             log.warning("tick failed: %s", e)
         time.sleep(30)

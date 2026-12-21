@@ -10,7 +10,7 @@
   body { margin:0; font:14px/1.45 system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif; color:var(--ink); background:var(--bg); }
   header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); }
   header h1 { font-size:16px; margin:0; }
-  .kpis { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; padding:14px 20px; }
+  .kpis { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:10px; padding:14px 20px; }
   .kpi { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
   .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
   .kpi span { color:var(--muted); font-size:12px; }
@@ -53,7 +53,7 @@
       <select id="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
       <input id="q" placeholder="Search AWB" aria-label="Search AWB">
     </div>
-    <div class="scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>State</th><th>Outcome</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>State</th><th>Call</th><th>Outcome</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div>
   </section>
   <section class="panel" id="detailPanel"><div class="detail muted" id="detail">Select a conversation.</div><div class="actions" id="actions" hidden></div></section>
 </main>
@@ -69,13 +69,13 @@ async function kpis(){
   const m = await (await fetch("/api/ops/metrics", {headers:H})).json();
   const k = [["NDRs", m.ndrs], ["Contacted", m.contacted], ["Resolved", m.resolved],
              ["Rescued", m.rescued_pct + "%"], ["Median time to resolve", m.median_minutes_to_resolve == null ? "–" : m.median_minutes_to_resolve + " min"],
-             ["Cost / rescue", "₹" + m.cost_inr_per_rescue]];
+             ["Cost / rescue", "₹" + m.cost_inr_per_rescue], ["Voice calls answered", `${m.voice_answered}/${m.voice_calls}`]];
   $("kpis").innerHTML = k.map(([l,v]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
 }
 async function list(){
   const p = new URLSearchParams(); ["state","reason","language","q"].forEach(f => $(f).value && p.set(f, $(f).value));
   const rows = await (await fetch("/api/ops/conversations?" + p, {headers:H})).json();
-  $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""}"><td>${esc(r.awb)}</td><td>${esc(r.brand)}</td><td>${esc(r.reason_code.replaceAll("_"," ").toLowerCase())}</td><td>${esc(r.language)}</td><td><span class="pill s-${r.state}">${esc(r.state.replaceAll("_"," "))}</span></td><td>${esc((r.outcome||{}).action||"")}</td><td>${ago(r.updated_at)}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No conversations</td></tr>';
+  $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""}"><td>${esc(r.awb)}</td><td>${esc(r.brand)}</td><td>${esc(r.reason_code.replaceAll("_"," ").toLowerCase())}</td><td>${esc(r.language)}</td><td><span class="pill s-${r.state}">${esc(r.state.replaceAll("_"," "))}</span></td><td>${r.call_state ? "📞 " + esc(r.call_state) : ""}</td><td>${esc((r.outcome||{}).action||"")}</td><td>${ago(r.updated_at)}</td></tr>`).join("") || '<tr><td colspan="8" class="muted">No conversations</td></tr>';
   $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
 }
 $("rows").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) { selected = tr.dataset.id; show(); list(); } };
@@ -89,6 +89,7 @@ async function show(){
   $("detail").innerHTML = `<h2>${esc(c.awb)} · ${esc(c.brand)}</h2>
     <div class="muted">${esc(c.customer_name)} · ${esc(c.phone_masked)} · ${esc(c.reason_code)} · ₹${esc(c.cod_amount)} COD · <span class="pill s-${c.state}">${esc(c.state)}</span></div>
     <div class="msgs">${d.messages.map(m => `<div class="m ${m.sender.startsWith("human")?"human":m.sender}"><small>${esc(m.sender)} · ${new Date(m.ts).toLocaleTimeString()}</small>${esc(m.text)}</div>`).join("")}</div>
+    ${c.call_state ? `<div class="muted">Voice call: <b>${esc(c.call_state)}</b></div>` : ""}
     <b>Timeline</b><div class="tl">${d.timeline.map(e => `<div>${new Date(e.ts).toLocaleTimeString()} · <b>${esc(e.kind)}</b> ${e.detail ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div>`;
   const a = $("actions"); a.hidden = false;
   const human = c.human_takeover;
@@ -97,7 +98,10 @@ async function show(){
        <button class="primary" id="send">Send</button>
        <button data-act="reattempt">Book re-attempt…</button><button data-act="address_update">Update address…</button>
        <button data-act="prepaid">Switch to prepaid</button><button data-act="rto">Confirm RTO</button>`
-    : `<button class="primary" id="take">Take over</button><a class="muted" href="/chat/${c.id}" target="_blank">Open customer chat ↗</a>`;
+    : `<button class="primary" id="take">Take over</button>${["awaiting_details","awaiting_confirm"].includes(c.state) ? '<button id="callBtn">📞 Call customer</button>' : ""}<a class="muted" href="/chat/${c.id}" target="_blank">Open customer chat ↗</a>`;
+  if (!human && $("callBtn")) $("callBtn").onclick = async () => {
+    const r = await fetch(`/api/ops/conversations/${c.id}/call`, {method:"POST", headers:H, body:JSON.stringify({agent:"desk"})});
+    if (!r.ok) alert((await r.json()).detail); else window.open(`/chat/${c.id}`, "_blank"); show(); list(); };
   if (!human) $("take").onclick = async () => { await fetch(`/api/ops/conversations/${c.id}/takeover`, {method:"POST", headers:H, body:JSON.stringify({agent:"desk"})}); show(); list(); };
   else {
     $("send").onclick = async () => { const text = $("reply").value.trim(); if (!text) return;

@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dellivery chat</title>
 <style>
-  :root { --bg:#efeae2; --me:#d9fdd3; --them:#fff; --bar:#008069; --ink:#111b21; --muted:#667781; }
+  :root { --bg:#efeae2; --me:#d9fdd3; --them:#fff; --bar:#008069; --ink:#111b21; --muted:#667781; --red:#e53935; --green:#00a884; }
   * { box-sizing: border-box; }
-  body { margin:0; font: 15px/1.4 system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif; color:var(--ink); background:#d1d7db; }
-  .app { max-width: 480px; height: 100vh; margin: 0 auto; display:flex; flex-direction:column; background:var(--bg); }
+  body { margin:0; font: 15px/1.4 system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", sans-serif; color:var(--ink); background:#d1d7db; }
+  .app { max-width: 480px; height: 100vh; height: 100dvh; margin: 0 auto; display:flex; flex-direction:column; background:var(--bg); position:relative; overflow:hidden; }
   header { background:var(--bar); color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; }
   .avatar { width:38px; height:38px; border-radius:50%; background:#fff3; display:grid; place-items:center; font-weight:700; }
   header small { display:block; opacity:.85; font-size:12px; }
@@ -19,44 +19,170 @@
   .human::before { content:"Dellivery team"; display:block; font-size:12px; font-weight:600; color:var(--bar); }
   .ts { position:absolute; right:8px; bottom:3px; font-size:11px; color:var(--muted); }
   .note { align-self:center; background:#fff8; font-size:12px; padding:4px 10px; border-radius:6px; color:var(--muted); }
-  form { display:flex; gap:8px; padding:8px; background:#f0f2f5; }
+  form.composer { display:flex; gap:8px; padding:8px; background:#f0f2f5; }
   input { flex:1; border:0; border-radius:20px; padding:11px 14px; font:inherit; }
-  button { border:0; background:var(--bar); color:#fff; border-radius:50%; width:44px; height:44px; font-size:18px; cursor:pointer; }
+  button { border:0; cursor:pointer; font:inherit; }
+  .send { background:var(--bar); color:#fff; border-radius:50%; width:44px; height:44px; font-size:18px; }
   button:disabled { opacity:.5; }
+
+  /* ---- voice call ---- */
+  #call { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:space-between;
+          padding:48px 24px 36px; color:#fff; background: radial-gradient(120% 80% at 50% 0%, #0d6e5e 0%, #0b3b36 55%, #071f1d 100%); z-index:10; }
+  #call.show { display:flex; }
+  .who { text-align:center; }
+  .who h2 { margin:18px 0 4px; font-size:24px; font-weight:600; }
+  .who p { margin:0; opacity:.8; }
+  .ring { width:112px; height:112px; border-radius:50%; background:#ffffff1f; display:grid; place-items:center; font-size:44px; font-weight:700; position:relative; margin:0 auto; }
+  .ring::before, .ring::after { content:""; position:absolute; inset:0; border-radius:50%; border:2px solid #ffffff55; animation: pulse 2s infinite; }
+  .ring::after { animation-delay: 1s; }
+  #call.active .ring::before, #call.active .ring::after { animation-duration: 1.2s; border-color:#7fffd455; }
+  #call.listening .ring { box-shadow: 0 0 0 6px #7fffd4aa; }
+  @keyframes pulse { from { transform:scale(1); opacity:1 } to { transform:scale(1.8); opacity:0 } }
+  #caption { min-height: 96px; max-width: 100%; text-align:center; font-size:17px; line-height:1.45; padding:0 6px; }
+  #caption small { display:block; opacity:.7; font-size:13px; margin-top:8px; }
+  .callbtns { display:flex; gap:56px; }
+  .round { width:64px; height:64px; border-radius:50%; color:#fff; font-size:26px; display:grid; place-items:center; }
+  .round.red { background:var(--red); } .round.green { background:var(--green); animation: bob 1s infinite; }
+  @keyframes bob { 50% { transform: translateY(-4px) } }
+  .lbl { text-align:center; font-size:12px; opacity:.85; margin-top:6px; }
+  #typeRow { display:none; width:100%; gap:8px; }
+  #typeRow.show { display:flex; }
+  #typeRow input { background:#ffffffee; }
+  #typeRow button { background:#fff2; color:#fff; border-radius:20px; padding:0 14px; }
+  .timer { font-variant-numeric: tabular-nums; opacity:.8; }
+  .call-pill { display:none; background:#ffffff26; border-radius:12px; padding:2px 8px; font-size:12px; margin-left:auto; }
+  @media (prefers-reduced-motion: reduce) { .ring::before, .ring::after, .round.green { animation:none } }
 </style>
 </head>
 <body>
 <div class="app">
-  <header><div class="avatar">D</div><div><b id="title">Dellivery</b><small>Delivery assistant</small></div></header>
+  <header><div class="avatar">D</div><div><b id="title">Dellivery</b><small>Delivery assistant</small></div><span class="call-pill" id="pill">📞 Call ended</span></header>
   <div id="log" aria-live="polite"></div>
-  <form id="f"><input id="t" autocomplete="off" placeholder="Type a message" aria-label="Message"><button id="b" aria-label="Send">➤</button></form>
+  <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message" aria-label="Message"><button class="send" id="b" aria-label="Send">➤</button></form>
+
+  <section id="call" role="dialog" aria-modal="true" aria-label="Voice call from Dellivery">
+    <div class="who">
+      <div class="ring" aria-hidden="true">D</div>
+      <h2 id="brandName">Dellivery</h2>
+      <p id="callStatus">Incoming voice call…</p>
+    </div>
+    <div id="caption" aria-live="polite"></div>
+    <div id="typeRow"><input id="typeIn" placeholder="Type your answer" aria-label="Your answer"><button id="typeSend">Send</button></div>
+    <div class="callbtns" id="incomingBtns">
+      <div><button class="round red" id="decline" aria-label="Decline call">✕</button><div class="lbl">Decline</div></div>
+      <div><button class="round green" id="accept" aria-label="Accept call">✆</button><div class="lbl">Accept</div></div>
+    </div>
+    <div class="callbtns" id="activeBtns" style="display:none">
+      <div><button class="round red" id="hangup" aria-label="Hang up">✕</button><div class="lbl">Hang up</div></div>
+    </div>
+  </section>
 </div>
 <script>
 const id = location.pathname.split("/").pop();
-const log = document.getElementById("log"), t = document.getElementById("t"), b = document.getElementById("b");
-let shown = 0;
+const $ = x => document.getElementById(x);
+const log = $("log"), t = $("t"), b = $("b");
+let shown = 0, callUI = "none", ringer = null, rec = null, timerT = null, started = 0, locale = "en-IN", lang = "en";
+
 function time(ts){ try { return new Date(ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); } catch { return ""; } }
 function add(m){
   const d = document.createElement("div");
   const who = m.sender.startsWith("human") ? "human" : m.sender;
-  d.className = "msg " + who;
-  d.textContent = m.text;
+  d.className = "msg " + who; d.textContent = m.text;
   const s = document.createElement("span"); s.className = "ts"; s.textContent = time(m.ts); d.appendChild(s);
   log.appendChild(d); log.scrollTop = log.scrollHeight;
 }
 async function refresh(){
   const r = await fetch("/api/chat/" + id); if (!r.ok) { log.innerHTML = '<div class="note">Chat not found</div>'; return; }
   const data = await r.json();
-  document.getElementById("title").textContent = "Dellivery · " + data.brand;
+  $("title").textContent = "Dellivery · " + data.brand; $("brandName").textContent = "Dellivery · " + data.brand;
   data.messages.slice(shown).forEach(add); shown = data.messages.length;
   if (data.state === "opted_out") { t.disabled = b.disabled = true; t.placeholder = "You have unsubscribed"; }
+  if (data.call_state === "ringing" && callUI === "none") incoming();
+  if (["ended","declined","missed"].includes(data.call_state)) { $("pill").style.display = "inline-block"; $("pill").textContent = "📞 Call " + data.call_state; }
 }
-document.getElementById("f").onsubmit = async e => {
+$("f").onsubmit = async e => {
   e.preventDefault(); const text = t.value.trim(); if (!text) return;
   t.value = ""; b.disabled = true;
   await fetch("/api/chat/" + id + "/messages", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
   b.disabled = false; refresh();
 };
+
+// ---------------- voice call ----------------
+function ring(on){
+  if (!on) { if (ringer) { ringer.stop(); ringer = null; } return; }
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const g = ctx.createGain(); g.gain.value = 0; g.connect(ctx.destination);
+    [440, 480].forEach(f => { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); o.start(); });
+    let on2 = true; const iv = setInterval(() => { g.gain.setTargetAtTime(on2 ? .08 : 0, ctx.currentTime, .02); on2 = !on2; }, 1000);
+    ringer = { stop(){ clearInterval(iv); ctx.close(); } };
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+}
+function incoming(){
+  callUI = "incoming"; $("call").className = "show"; $("callStatus").textContent = "Incoming voice call…";
+  $("incomingBtns").style.display = "flex"; $("activeBtns").style.display = "none"; $("caption").textContent = ""; ring(true);
+}
+function closeCall(msg){
+  ring(false); stopListening(); speechSynthesis.cancel(); clearInterval(timerT);
+  $("callStatus").textContent = msg; setTimeout(() => { $("call").className = ""; callUI = "done"; refresh(); }, 1800);
+}
+$("decline").onclick = async () => { await fetch(`/api/voice/${id}/end`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({how:"declined"})}); closeCall("Call declined"); };
+$("hangup").onclick = async () => { await fetch(`/api/voice/${id}/end`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({how:"hangup"})}); closeCall("Call ended"); };
+$("accept").onclick = async () => {
+  ring(false); callUI = "active"; $("call").className = "show active";
+  $("incomingBtns").style.display = "none"; $("activeBtns").style.display = "flex";
+  started = Date.now(); timerT = setInterval(() => { const s = Math.floor((Date.now()-started)/1000); $("callStatus").innerHTML = `<span class="timer">${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}</span>`; }, 500);
+  const r = await (await fetch(`/api/voice/${id}/answer`, {method:"POST"})).json();
+  locale = r.locale; lang = r.lang;
+  await speakAll(r.say); listen();
+};
+function clean(s){ return s.replace(/^🎙️\s*/, "").replace(/\((yes\/no|haan\/nahi|[^()]*\/[^()]*)\)/g, "").replace(/₹/g, "₹ "); }
+function voiceFor(loc){ const vs = speechSynthesis.getVoices(); return vs.find(v => v.lang === loc) || vs.find(v => v.lang.startsWith(loc.split("-")[0])); }
+function speak(text){
+  return new Promise(res => {
+    $("caption").innerHTML = ""; $("caption").textContent = clean(text);
+    if (!("speechSynthesis" in window)) return setTimeout(res, 1500);
+    const u = new SpeechSynthesisUtterance(clean(text));
+    const loc = lang === "hinglish" ? "en-IN" : locale;   // Roman-script Hinglish reads best with an Indian English voice
+    u.lang = loc; const v = voiceFor(loc); if (v) u.voice = v; u.rate = 1;
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    u.onend = fin; u.onerror = fin; setTimeout(fin, 1500 + clean(text).length * 85);
+    speechSynthesis.speak(u);
+  });
+}
+async function speakAll(list){ for (const s of list) await speak(s); }
+function stopListening(){ try { rec && rec.abort(); } catch {} rec = null; $("call").classList.remove("listening"); }
+let misses = 0;
+function listen(){
+  if (callUI !== "active") return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $("typeRow").className = "show"; $("caption").innerHTML += "<small>Your browser can't listen. Type your answer below.</small>"; return; }
+  rec = new SR(); rec.lang = locale; rec.interimResults = true; rec.maxAlternatives = 1;
+  $("call").classList.add("listening");
+  let final = "";
+  rec.onresult = e => { let txt = ""; for (const r of e.results) { txt += r[0].transcript; if (r.isFinal) final = txt; } $("caption").innerHTML = `<small>You:</small> ${txt}`; };
+  rec.onerror = () => {};
+  rec.onend = () => { $("call").classList.remove("listening");
+    if (callUI !== "active") return;
+    if (final.trim()) { misses = 0; turn(final.trim()); }
+    else if (++misses <= 2) listen();
+    else { $("typeRow").className = "show"; $("caption").innerHTML = "<small>I couldn't hear you. You can type your answer.</small>"; } };
+  try { rec.start(); } catch { $("typeRow").className = "show"; }
+}
+async function turn(text){
+  $("caption").innerHTML = `<small>You:</small> ${text}`;
+  const r = await fetch(`/api/voice/${id}/turn`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
+  if (!r.ok) return closeCall("Call ended");
+  const d = await r.json(); locale = d.locale; lang = d.lang;
+  await speakAll(d.say);
+  if (d.done) return closeCall("Call ended · Thank you");
+  listen();
+}
+$("typeSend").onclick = () => { const v = $("typeIn").value.trim(); if (v) { $("typeIn").value = ""; turn(v); } };
+$("typeIn").onkeydown = e => { if (e.key === "Enter") $("typeSend").click(); };
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
+
 refresh(); setInterval(refresh, 3000);
 </script>
 </body>
