@@ -366,6 +366,28 @@ class Agent:
                 n += 1
         return n
 
+    # ----------------------------------------------------- language picker
+    def set_language(self, conv_id: str, lang: str) -> dict:
+        """Customer picks a language in the chat: repeat the current question in it."""
+        c = self.store.get_conv(conv_id)
+        if c is None:
+            raise KeyError(conv_id)
+        if lang not in tpl.LANGS:
+            raise ValueError(lang)
+        self.store.update_conv(conv_id, language=lang)
+        self.store.event(c["awb"], conv_id, "language_chosen", {"language": lang})
+        c = self.store.get_conv(conv_id)
+        if c["state"] not in OPEN_STATES:
+            return {"messages": []}
+        pending = c["pending"] or {}
+        if c["state"] == "awaiting_confirm" and pending:
+            msg = self._ask_confirm(c, pending)[0]
+        else:
+            key = f"open_{c['reason_code']}" if f"open_{c['reason_code']}" in tpl.T else "open_CUSTOMER_NOT_REACHABLE"
+            msg = self._render(key, c)
+        self._send(conv_id, c["awb"], msg)
+        return {"messages": [{"text": msg}]}
+
     # ----------------------------------------------------- reach a person
     def escalate(self, conv: dict, why: str, issue: Optional[str] = None) -> list[str]:
         """Hand the conversation to a person on the rescue desk, right now."""

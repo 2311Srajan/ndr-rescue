@@ -123,6 +123,7 @@ def chat_get(conv_id: str):
     if not c:
         raise HTTPException(404)
     return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
+            "language": c["language"],
             "messages": [m for m in store.messages(conv_id)]}
 
 
@@ -132,6 +133,20 @@ def chat_send(conv_id: str, body: MsgBody):
         return agent.receive(conv_id, body.text)
     except KeyError:
         raise HTTPException(404)
+
+
+class LangBody(BaseModel):
+    language: str
+
+
+@app.post("/api/chat/{conv_id}/language")
+def chat_language(conv_id: str, body: LangBody):
+    try:
+        return agent.set_language(conv_id, body.language)
+    except KeyError:
+        raise HTTPException(404)
+    except ValueError:
+        raise HTTPException(400, "unknown language")
 
 
 @app.post("/api/chat/{conv_id}/escalate")
