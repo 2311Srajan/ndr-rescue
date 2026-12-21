@@ -31,6 +31,7 @@ flowchart LR
     end
 
     CHAT["Customer chat<br/>/chat/{id}"] <--> ORCH
+    VOICE["Voice call in chat<br/>TTS + speech recognition<br/>/api/voice/*"] <--> ORCH
     OPS["Ops console<br/>/ops"] <--> DB
     OPS -->|takeover · resolve| ORCH
     CLIENT --> SHIP
@@ -49,13 +50,14 @@ flowchart LR
    - POST once with `Idempotency-Key = sha256(awb, action, payload)`
    - on 5xx/timeout: **read the shipment again**; if the write landed, stop (`applied_response_lost`); otherwise back off and send again with the *same* key
    - 4xx (e.g. `NOT_SERVICEABLE`) is not retried: the agent asks the customer again or hands the case to the desk
-7. Every step goes to the per-shipment **timeline**. The console shows it next to the chat.
+7. **No reply:** one reminder after 30 min; 15 min later a **voice call** rings in the customer's chat (or the desk places it). Spoken answers go through the same `receive()` path, so confirmation, guard rails and the idempotent write are identical. Unanswered → handed to the desk after 2 h.
+8. Every step goes to the per-shipment **timeline**. The console shows it next to the chat.
 
 ## Data model (SQLite)
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `conversations` | `id`, `awb`, `reason_code`, `language`, `state`, `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
+| `conversations` | `id`, `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / active / ended / declined / missed), `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
 | `messages` | `conv_id`, `ts`, `sender` (`agent` / `customer` / `human:<name>`), `text` | Full chat for the console |
 | `timeline` | `awb`, `conv_id`, `ts`, `kind`, `detail` (JSON) | `ndr_received`, `customer_message`, `pincode_rejected`, `tms_write_attempt`, `tms_write_ok`, `tms_write_failed`, `reminder_sent`, `handed_to_ops`, `human_takeover`, … |
 | `optouts` | `phone_hash` | Checked before every new conversation |
@@ -71,6 +73,7 @@ Conversation states: `awaiting_details` → `awaiting_confirm` → `resolved`, o
 | **Read-before-retry on writes** (on top of the Idempotency-Key) | The brief says the test TMS loses responses to writes that succeeded; the key alone covers retries, the read also covers a restart in the middle of a write | One extra GET per write, inside a 30/min budget |
 | **Confirm before every write** | A wrong re-attempt costs a courier penalty; one extra message is cheap | One more turn per conversation |
 | **SQLite, single process** | Simple to run and deploy for a 5-day pilot | Doesn't scale horizontally; on free hosting the data resets on redeploy. Next step: Postgres |
+| **Voice call inside the chat (browser speech) instead of a phone call** | Works live in 8 Indian locales with no telephony account; same agent and write-back path | Needs the customer to have the chat open; Chrome/Edge for speech recognition (others fall back to typing). Next: Twilio/Exotel PSTN calling the same endpoints |
 | **Web chat instead of WhatsApp Business** | WhatsApp onboarding takes days | Real rollout needs the WhatsApp Business API and approved templates |
 | **Polling as the source of truth, webhook as a fast path** | Karan said the webhook drops events | Up to 60 s delay on a missed webhook |
 | **One token bucket per TMS key** | Polling, reads and writes share the 30/min budget fairly | Under heavy load, conversations queue behind the limit |

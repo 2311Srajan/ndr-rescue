@@ -70,6 +70,8 @@ agent = Agent(store, tms_for_key, llm=make_llm(), brand_config=_brands,
               reply_language=os.environ.get("REPLY_LANGUAGE", "auto"),
               ops_contact=os.environ.get("OPS_CONTACT", "Dellivery support, 1800-000-000"))
 app = FastAPI(title="Dellivery NDR Rescue")
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 # ------------------------------------------------------------------ eval hooks
@@ -105,9 +107,9 @@ def eval_message(conv_id: str, body: MsgBody):
 
 
 # --------------------------------------------------------------- customer chat
-@app.get("/", include_in_schema=False)
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def root():
-    return RedirectResponse("/ops")
+    return FileResponse(STATIC / "landing.html")
 
 
 @app.get("/chat/{conv_id}", response_class=HTMLResponse, include_in_schema=False)

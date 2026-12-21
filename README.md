@@ -24,7 +24,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
                      Ops console: live list · filters · chat + timeline · takeover · metrics
 ```
 
-**Live:** https://ndr-rescue-qh5k.onrender.com · console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
+**Live:** https://ndr-rescue-qh5k.onrender.com (3D overview) · desk console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
 
 ## Test logins
 - **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops needs no login (no `OPS_TOKEN` is set on the demo deployment). Click **Start demo chat** to open a customer chat for a random pilot NDR on the built-in test TMS.
@@ -47,7 +47,9 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 | Bonus: replies in Hindi / Tamil script | ✅ default |
 | NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; verified live |
 | CI | ✅ GitHub Actions: tests on SQLite and Postgres, eval gate on the 300 samples |
-| Bonus: outbound voice call | ❌ not built |
+| Bonus: outbound voice call | ✅ customers who don't reply get one reminder, then a voice call 15 min later (or when the desk clicks **Call customer**). The call rings inside their chat; the agent speaks in their language (browser TTS) and listens (speech recognition in en/hi/ta/bn/te/kn/ml/gu-IN), using the same agent, confirmation and idempotent write-back. Missed calls go to the desk. A PSTN call (Twilio) would reuse `answer_call` / `voice_turn`. |
+| More languages | ✅ Bengali, Telugu, Kannada, Malayalam, Gujarati: script detection, keywords, native digits, every reply. Translations should get a native-speaker review before a real rollout. |
+| 3D overview page | ✅ `/`: a night-time city where failed parcels get rescued, with live numbers from the console (three.js, bundled; static frame when the visitor prefers reduced motion) |
 | Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
 | Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback |
 
@@ -119,10 +121,10 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 - `POST /api/eval/conversations/{id}/messages` `{"text"}` → `{"messages": [{"text"}]}`, returned after any TMS write-back has finished
 
 ### Reply language
-The agent replies in the customer's language: English, Hinglish, Hindi (Devanagari) or Tamil (Tamil script), switching as soon as the customer writes. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
+The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam or Gujarati (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 82 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 100+ tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
