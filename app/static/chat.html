@@ -25,6 +25,18 @@
   .send { background:var(--bar); color:#fff; border-radius:50%; width:44px; height:44px; font-size:18px; }
   button:disabled { opacity:.5; }
 
+  /* ---- language choice ---- */
+  #pick { position:absolute; inset:0; display:none; align-items:flex-end; background:#0b141a99; z-index:9; }
+  #pick.show { display:flex; }
+  .sheet { background:#fff; width:100%; border-radius:18px 18px 0 0; padding:22px 18px 26px; }
+  .sheet h2 { margin:0 0 4px; font-size:19px; }
+  .sheet p { margin:0 0 16px; color:var(--muted); font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .grid button { border:1.5px solid #d1d7db; background:#fff; border-radius:12px; padding:12px 6px; font-size:16px; color:var(--ink); }
+  .grid button small { display:block; color:var(--muted); font-size:11px; margin-top:2px; }
+  .grid button.sug { border-color:var(--bar); background:#e7f6f2; }
+  .grid button:hover { border-color:var(--bar); }
+
   /* ---- voice call ---- */
   #call { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:space-between;
           padding:48px 24px 36px; color:#fff; background: radial-gradient(120% 80% at 50% 0%, #0d6e5e 0%, #0b3b36 55%, #071f1d 100%); z-index:10; }
@@ -71,6 +83,14 @@
   <div id="log" aria-live="polite"></div>
   <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message" aria-label="Message"><button class="send" id="b" aria-label="Send">➤</button></form>
 
+  <section id="pick" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <div class="sheet">
+      <h2 id="pickTitle">Choose your language</h2>
+      <p>भाषा चुनें · மொழியைத் தேர்ந்தெடுங்கள் · ভাষা বেছে নিন</p>
+      <div class="grid" id="langGrid"></div>
+    </div>
+  </section>
+
   <section id="call" role="dialog" aria-modal="true" aria-label="Voice call from Dellivery">
     <div class="who">
       <div class="ring" aria-hidden="true">D</div>
@@ -110,6 +130,8 @@ async function refresh(){
   if (data.state === "opted_out") { t.disabled = b.disabled = true; t.placeholder = "You have unsubscribed"; }
   $("person").hidden = ["opted_out", "needs_person", "human"].includes(data.state);
   if (document.activeElement !== $("lang")) $("lang").value = data.language || "en";
+  const customerWrote = data.messages.some(m => m.sender === "customer");
+  if (!picked && !data.lang_locked && !customerWrote && ["awaiting_details","awaiting_confirm"].includes(data.state) && data.call_state !== "ringing") { picked = true; showPicker(data.language); }
   if (data.call_state === "ringing" && callUI === "none") incoming();
   if (["ended","declined","missed"].includes(data.call_state)) { $("pill").style.display = "inline-block"; $("pill").textContent = "📞 Call " + data.call_state; }
 }
@@ -120,8 +142,20 @@ $("f").onsubmit = async e => {
   b.disabled = false; refresh();
 };
 
+const LANGS = [["en","English","English"],["hinglish","Hinglish","Roman Hindi"],["hi","हिन्दी","Hindi"],["ta","தமிழ்","Tamil"],["bn","বাংলা","Bengali"],["te","తెలుగు","Telugu"],["kn","ಕನ್ನಡ","Kannada"],["ml","മലയാളം","Malayalam"],["gu","ગુજરાતી","Gujarati"],["mr","मराठी","Marathi"],["pa","ਪੰਜਾਬੀ","Punjabi"],["or","ଓଡ଼ିଆ","Odia"]];
+let picked = false;
+function showPicker(current){
+  $("langGrid").innerHTML = LANGS.map(([v, n, e]) => `<button data-v="${v}" class="${v===current?"sug":""}">${n}<small>${e}</small></button>`).join("");
+  $("pick").className = "show";
+  $("langGrid").querySelectorAll("button").forEach(btn => btn.onclick = async () => {
+    picked = true; $("pick").className = "";
+    await fetch("/api/chat/" + id + "/language", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({language: btn.dataset.v})});
+    shown = 0; log.innerHTML = ""; refresh();
+  });
+}
 $("lang").onchange = async () => {
-  await fetch("/api/chat/" + id + "/language", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({language: $("lang").value})});
+  const r = await (await fetch("/api/chat/" + id + "/language", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({language: $("lang").value})})).json();
+  if (r.replaced) { shown = 0; log.innerHTML = ""; }
   refresh();
 };
 $("person").onclick = async () => {

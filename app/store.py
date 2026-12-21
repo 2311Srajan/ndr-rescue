@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   human_takeover INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT,
   last_agent_at TEXT, last_customer_at TEXT, reminder_sent_at TEXT, resolved_at TEXT,
   llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0,
-  call_state TEXT, call_at TEXT, misses INTEGER DEFAULT 0, escalated_at TEXT, issue TEXT
+  call_state TEXT, call_at TEXT, misses INTEGER DEFAULT 0, escalated_at TEXT, issue TEXT,
+  lang_locked INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS conv_awb ON conversations(awb);
 CREATE TABLE IF NOT EXISTS messages (
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 
 
 NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT", "misses INTEGER DEFAULT 0",
-               "escalated_at TEXT", "issue TEXT")
+               "escalated_at TEXT", "issue TEXT", "lang_locked INTEGER DEFAULT 0")
 
 
 def now_iso() -> str:
@@ -167,6 +168,9 @@ class Store:
     def add_msg(self, conv_id: str, sender: str, text: str) -> None:
         self._x("INSERT INTO messages (conv_id, ts, sender, text) VALUES (?,?,?,?)",
                 (conv_id, now_iso(), sender, text))
+
+    def delete_agent_messages(self, conv_id: str) -> None:
+        self._x("DELETE FROM messages WHERE conv_id=? AND sender='agent'", (conv_id,))
 
     def messages(self, conv_id: str) -> list[dict]:
         return [dict(r) for r in self._x(

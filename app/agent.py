@@ -112,7 +112,9 @@ class Agent:
             p = self.llm.enrich(p, text, conv) or p
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
-        if p.language and p.language != conv["language"] and _should_switch(conv["language"], p.language, text):
+        locked_roman = conv.get("lang_locked") and p.language in ("en", "hinglish")
+        if p.language and p.language != conv["language"] and not locked_roman \
+                and _should_switch(conv["language"], p.language, text):
             self.store.update_conv(conv_id, language=p.language)
         conv = self.store.get_conv(conv_id)
 
@@ -368,17 +370,22 @@ class Agent:
 
     # ----------------------------------------------------- language picker
     def set_language(self, conv_id: str, lang: str) -> dict:
-        """Customer picks a language in the chat: repeat the current question in it."""
+        """Customer picks a language. Before they've written anything, the opening is replaced
+        (so the chat shows one opening, in their language); later, the current question is
+        repeated once in the new language. The choice sticks."""
         c = self.store.get_conv(conv_id)
         if c is None:
             raise KeyError(conv_id)
         if lang not in tpl.LANGS:
             raise ValueError(lang)
-        self.store.update_conv(conv_id, language=lang)
+        fresh = not any(m["sender"] == "customer" for m in self.store.messages(conv_id))
+        self.store.update_conv(conv_id, language=lang, lang_locked=1)
         self.store.event(c["awb"], conv_id, "language_chosen", {"language": lang})
         c = self.store.get_conv(conv_id)
         if c["state"] not in OPEN_STATES:
             return {"messages": []}
+        if fresh:
+            self.store.delete_agent_messages(conv_id)
         pending = c["pending"] or {}
         if c["state"] == "awaiting_confirm" and pending:
             msg = self._ask_confirm(c, pending)[0]
@@ -386,7 +393,7 @@ class Agent:
             key = f"open_{c['reason_code']}" if f"open_{c['reason_code']}" in tpl.T else "open_CUSTOMER_NOT_REACHABLE"
             msg = self._render(key, c)
         self._send(conv_id, c["awb"], msg)
-        return {"messages": [{"text": msg}]}
+        return {"messages": [{"text": msg}], "replaced": fresh}
 
     # ----------------------------------------------------- reach a person
     def escalate(self, conv: dict, why: str, issue: Optional[str] = None) -> list[str]:

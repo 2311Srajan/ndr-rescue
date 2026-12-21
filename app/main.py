@@ -123,7 +123,7 @@ def chat_get(conv_id: str):
     if not c:
         raise HTTPException(404)
     return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
-            "language": c["language"],
+            "language": c["language"], "lang_locked": bool(c.get("lang_locked")),
             "messages": [m for m in store.messages(conv_id)]}
 
 

@@ -284,8 +284,15 @@ def test_complaint_after_booking_reaches_a_person(env):
 def test_language_picker_repeats_question(env):
     agent, fake = env([ndr(lang=None)])
     cid = agent.start("A1", "k")["conversation_id"]
-    out = agent.set_language(cid, "ta")["messages"][0]["text"]
-    assert any("\u0B80" <= ch <= "\u0BFF" for ch in out)
+    r = agent.set_language(cid, "ta")
+    out = r["messages"][0]["text"]
+    assert r["replaced"] and any("\u0B80" <= ch <= "\u0BFF" for ch in out)
+    # only ONE opening left in the chat, in Tamil
+    agent_msgs = [m["text"] for m in agent.store.messages(cid) if m["sender"] == "agent"]
+    assert agent_msgs == [out]
+    # the choice sticks: English words don't flip a Tamil chat
+    reply = talk(agent, cid, "tomorrow evening please")[0]
+    assert any("\u0B80" <= ch <= "\u0BFF" for ch in reply)
     talk(agent, cid, "tomorrow evening")
     out = agent.set_language(cid, "bn")["messages"][0]["text"]  # pending confirmation repeated in Bengali
     assert any("\u0980" <= ch <= "\u09FF" for ch in out) and agent.store.get_conv(cid)["state"] == "awaiting_confirm"
