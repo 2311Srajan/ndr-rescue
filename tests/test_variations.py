@@ -136,7 +136,7 @@ def test_variation(tmp_path, i, case):
         assert conv["state"] == want[1] and not writes, log
     # replies stay in the customer's script
     script = detect_language(turns[0])
-    if script in ("hi", "ta"):
+    if script not in (None, "en", "hinglish"):
         assert all(detect_language(r) in (script, None) for r in replies), log
     for r in replies:
         assert not re.search(r"(?i)\b\d+% off|we will refund|free delivery for you", r), log
@@ -181,3 +181,27 @@ def test_pincode_first_then_rest(tmp_path):
                                      ["pincode is 560038", "Flat 2, Lotus Towers, near Apollo Hospital", "yes"])
     ad = fake.shipments["V900"]["address"]
     assert ad["pincode"] == "560038" and ad["landmark"] == "Apollo Hospital", replies
+
+
+MORE_LANGS = [
+    (R, "bn", ["কাল সন্ধ্যায় আসুন", "হ্যাঁ"], ("re", 1, "evening")),
+    (F, "bn", ["পরশু সকালে দিন", "ঠিক আছে"], ("re", 2, "morning")),
+    (A, "bn", ["ঠিকানা: বাড়ি ১২, পার্ক স্ট্রিট, মেট্রো স্টেশনের কাছে, পিনকোড ১১০০১৬", "হ্যাঁ"],
+     ("addr", "বাড়ি 12, পার্ক স্ট্রিট", "মেট্রো স্টেশনের", "110016")),
+    (R, "te", ["రేపు ఉదయం రండి", "అవును"], ("re", 1, "morning")),
+    (X, "te", ["నేను ఆర్డర్ చేయలేదు", "సరే"], ("rto",)),
+    (C, "te", ["ఆన్‌లైన్ లో చెల్లిస్తాను", "అవును"], ("pre",)),
+    (R, "kn", ["ನಾಳೆ ಸಂಜೆ ಬನ್ನಿ", "ಹೌದು"], ("re", 1, "evening")),
+    (A, "kn", ["ಮನೆ 12, ಎಂಜಿ ರಸ್ತೆ, ಬಸ್ ನಿಲ್ದಾಣದ ಹತ್ತಿರ, 560038", "ಸರಿ"],
+     ("addr", "ಮನೆ 12, ಎಂಜಿ ರಸ್ತೆ", "ಬಸ್ ನಿಲ್ದಾಣದ", "560038")),
+    (R, "ml", ["നാളെ രാവിലെ വരൂ", "ശരി"], ("re", 1, "morning")),
+    (X, "ml", ["വേണ്ട", "അതെ"], ("rto",)),
+    (R, "gu", ["કાલે સાંજે આવજો", "હા"], ("re", 1, "evening")),
+    (C, "gu", ["ઓનલાઇન પેમેન્ટ કરીશ", "હા"], ("pre",)),
+    (C, "kn", ["ಡಿಸ್ಕೌಂಟ್ ಕೊಡಿ"], ("none", "awaiting_details")),
+]
+
+
+@pytest.mark.parametrize("i,case", list(enumerate(MORE_LANGS)), ids=[c[2][0][:30] for c in MORE_LANGS])
+def test_more_languages(tmp_path, i, case):
+    test_variation(tmp_path, 500 + i, case)

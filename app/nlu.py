@@ -7,11 +7,18 @@ LLM (see llm.py) with PII masked. The output of both is the same `Parse` structu
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
+SCRIPTS = [  # (language, unicode block) for the scripts we reply in
+    ("ta", re.compile(r"[\u0B80-\u0BFF]")), ("bn", re.compile(r"[\u0980-\u09FF]")),
+    ("te", re.compile(r"[\u0C00-\u0C7F]")), ("kn", re.compile(r"[\u0C80-\u0CFF]")),
+    ("ml", re.compile(r"[\u0D00-\u0D7F]")), ("gu", re.compile(r"[\u0A80-\u0AFF]")),
+    ("hi", re.compile(r"[\u0900-\u097F]")),
+]
 
 HINGLISH_WORDS = {
     "hai", "haan", "nahi", "kal", "parso", "aaj", "subah", "shaam", "dopahar", "mein",
@@ -31,10 +38,10 @@ TANGLISH_WORDS = {"naalai", "nalai", "nalaiku", "nalaikku", "naalaiku", "marunaa
 
 def detect_language(text: str) -> Optional[str]:
     """Returns 'ta', 'hi', 'hinglish', 'en', or None when the text gives no signal."""
-    if TAMIL.search(text):
-        return "ta"
-    if DEVANAGARI.search(text):
-        return "hi"
+    counts = [(len(rx.findall(text)), lang) for lang, rx in SCRIPTS]
+    best = max(counts)
+    if best[0]:
+        return best[1]
     words = re.findall(r"[a-zA-Z]+", text.lower())
     if not words:
         return None
@@ -49,39 +56,44 @@ def detect_language(text: str) -> Optional[str]:
 
 
 # ---------- keyword tables (lower-cased substrings) ----------
-STOP_WORDS = ["stop", "unsubscribe", "messages band", "message band", "band karo ye message",
+STOP_WORDS = ["মেসেজ পাঠাবেন না", "మెసేజ్ పంపవద్దు", "ಸಂದೇಶ ಕಳುಹಿಸಬೇಡಿ", "സന്ദേശം അയയ്ക്കരുത്", "મેસેજ ન મોકલો", "stop", "unsubscribe", "messages band", "message band", "band karo ye message",
               "mat bhejo message", "message mat bhejo", "msg mat bhejo", "sms mat bhejo", "don't message", "dont message", "do not message",
               "stop messaging", "no more messages", "stop texting", "mujhe message mat", "message mat", "message band", "bhejna band",
               "मैसेज मत", "मैसेज बंद", "संदेश मत", "அனுப்ப வேண்டாம்", "நிறுத்து"]
-ABUSE = ["fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
+ABUSE = ["ফালতু", "বাজে সার্ভিস", "পনికిరాని", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
          "pagal", "bekaar", "bakwas", "dimaag mat", "chutiya", "kamina", "ullu",
          "बेकार", "पागल", "बकवास", "परेशान मत", "बेवकूफ",
          "பயனற்ற", "தொல்லை", "முட்டாள்"]
-DISCOUNT = ["discount", "refund", "money back", "paisa wapas", "paise wapas", "paisa vapas", "% off", "cashback", "free delivery", "offer", "chhoot",
+DISCOUNT = ["ছাড়", "ডিসকাউন্ট", "রিফান্ড", "డిస్కౌంట్", "రీఫండ్", "తగ్గింపు", "ರಿಯಾಯಿತಿ", "ಡಿಸ್ಕೌಂಟ್", "ರೀಫಂಡ್", "ഡിസ്കൗണ്ട്", "റീഫണ്ട്", "കിഴിവ്", "ડિસ્કાઉન્ટ", "રિફંડ", "છૂટ", "discount", "refund", "money back", "paisa wapas", "paise wapas", "paisa vapas", "% off", "cashback", "free delivery", "offer", "chhoot",
             "छूट", "रिफंड", "डिस्काउंट", "पैसे वापस", "தள்ளுபடி", "பணம் திரும்ப", "ரீஃபண்ட்"]
-NOT_ORDERED = ["never ordered", "not ordered", "didn't order", "did not order",
+NOT_ORDERED = ["অর্ডার করিনি", "ఆర్డర్ చేయలేదు", "ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ", "ഓർഡർ ചെയ്തിട്ടില്ല", "ഓർഡർ ചെയ്തില്ല", "ઓર્ડર નથી કર્યો", "ઓર્ડર કર્યો નથી", "never ordered", "not ordered", "didn't order", "did not order",
                "order hi nahi", "order nahi kiya", "maine order nahi",
                "ऑर्डर नहीं किया", "ऑर्डर नहीं", "ஆர்டர் செய்யவில்லை"]
-DONT_WANT = ["by mistake", "send it back", "send back", "return kar", "galti se", "venam",
+DONT_WANT = ["চাই না", "লাগবে না", "ফেরত", "వద్దు", "అక్కర్లేదు", "తిరిగి పంపండి", "ಬೇಡ", "ಹಿಂತಿರುಗಿಸಿ", "വേണ്ട", "തിരികെ അയയ്ക്കൂ", "નથી જોઈતું", "નથી જોઈતો", "પાછું મોકલો", "પાછો મોકલો", "by mistake", "send it back", "send back", "return kar", "galti se", "venam",
              "vendam", "vendaam", "don't want", "do not want", "dont want", "return it", "cancel",
              "nahi chahiye", "wapas le", "nhi chahiye",
              "नहीं चाहिए", "वापस ले", "रद्द",
              "வேண்டாம்", "திருப்பி அனுப்", "ரத்து"]
-PREPAID = ["qr code", "qr", "online", "pay via", "pay through", "pay using", "pay by card", "by card", "pay by upi", "net banking", "netbanking", "pay online", "online pay", "upi", "payment link", "pay now", "prepaid",
+PREPAID = ["অনলাইন", "అన్\u200cలైన్", "ఆన్\u200cలైన్", "ಆನ್\u200cಲೈನ್", "ഓൺലൈൻ", "ઓનલાઇન", "ઓનલાઈન", "qr code", "qr", "online", "pay via", "pay through", "pay using", "pay by card", "by card", "pay by upi", "net banking", "netbanking", "pay online", "online pay", "upi", "payment link", "pay now", "prepaid",
            "gpay", "phonepe", "paytm", "card se", "online payment",
            "ऑनलाइन", "भुगतान", "யுபிஐ", "ஆன்லைனில்", "ஆன்லைன்"]
-NO_CASH = ["no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
+NO_CASH = ["টাকা নেই", "డబ్బు లేదు", "ಹಣ ಇಲ್ಲ", "പണമില്ല", "പണം ഇല്ല", "પૈસા નથી", "no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
            "नकद नहीं", "पैसे नहीं", "பணம் இல்லை"]
-YES = ["yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
+YES = ["হ্যাঁ", "হাঁ", "ঠিক আছে", "ঠিক", "అవును", "సరే", "ఓకే", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കേ", "હા", "બરાબર", "ઓકે", "yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
        "👍", "sari", "aama", "aamam", "ஆமா", "ஆமாம்", "जी", "हां", "yes", "correct", "right", "ok", "okay", "sure", "confirm", "haan", "ha ", "sahi",
        "theek", "ji", "हाँ", "हां", "सही", "ठीक", "ஆம்", "சரி", "ஓகே"]
-NO = ["illa", "illai", "no", "nope", "nah", "not correct", "incorrect", "wrong", "galat", "nahi", "nahin", "नहीं", "गलत", "இல்லை", "தவறு"]
+NO = ["না", "కాదు", "లేదు", "ಇಲ್ಲ", "ഇല്ല", "ના", "illa", "illai", "no", "nope", "nah", "not correct", "incorrect", "wrong", "galat", "nahi", "nahin", "नहीं", "गलत", "இல்லை", "தவறு"]
 
 # Longest phrases first so "day after tomorrow" wins over "tomorrow".
 DAY_PHRASES = [
     ("day after tomorrow", 2), ("நாளை மறுநாள்", 2), ("parson", 2),
     ("parso", 2), ("परसों", 2), ("tomorrow", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
     ("today", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0),
+    ("পরশু", 2), ("আগামীকাল", 1), ("কাল", 1), ("আজ", 0),
+    ("ఎల్లుండి", 2), ("రేపు", 1), ("ఈరోజు", 0), ("ఈ రోజు", 0),
+    ("ನಾಳಿದ್ದು", 2), ("ನಾಳೆ", 1), ("ಇಂದು", 0), ("ಈವತ್ತು", 0),
+    ("മറ്റന്നാൾ", 2), ("നാളെ", 1), ("ഇന്ന്", 0),
+    ("પરમદિવસે", 2), ("પરમ દિવસે", 2), ("કાલે", 1), ("આવતીકાલે", 1), ("આજે", 0),
     ("tmrw", 1), ("tmr", 1), ("tomo", 1), ("tomorow", 1), ("tommorow", 1), ("2moro", 1),
     ("naalai marunaal", 2), ("nalai marunaal", 2), ("marunaal", 2), ("naalaiku", 1), ("nalaiku", 1),
     ("nalaikku", 1), ("naalai", 1), ("nalai", 1), ("indru", 0), ("inniki", 0), ("inaiku", 0),
@@ -92,6 +104,11 @@ SLOT_PHRASES = [
     ("दोपहर", "afternoon"), ("மதியம்", "afternoon"),
     ("evening", "evening"), ("shaam", "evening"), ("sham", "evening"), ("शाम", "evening"),
     ("மாலை", "evening"), ("night", "evening"), ("raat", "evening"),
+    ("সকাল", "morning"), ("দুপুর", "afternoon"), ("সন্ধ্যা", "evening"), ("বিকেল", "evening"),
+    ("ఉదయం", "morning"), ("మధ్యాహ్నం", "afternoon"), ("సాయంత్రం", "evening"),
+    ("ಬೆಳಿಗ್ಗೆ", "morning"), ("ಬೆಳಗ್ಗೆ", "morning"), ("ಮಧ್ಯಾಹ್ನ", "afternoon"), ("ಸಂಜೆ", "evening"),
+    ("രാവിലെ", "morning"), ("ഉച്ച", "afternoon"), ("വൈകുന്നേരം", "evening"), ("വൈകിട്ട്", "evening"),
+    ("સવાર", "morning"), ("બપોર", "afternoon"), ("સાંજ", "evening"),
     ("kaalai", "morning"), ("kalaila", "morning"), ("kaalaila", "morning"), ("madhiyam", "afternoon"),
     ("mathiyam", "afternoon"), ("saayangaalam", "evening"), ("sayangalam", "evening"),
     ("saayangalam", "evening"), ("maalai", "evening"),
@@ -103,19 +120,19 @@ WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 
             "शनिवार": 5, "रविवार": 6, "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2,
             "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6}
 
-DELIVERY_WORDS = ["vaanga", "vanga", "kondu", "anuppunga", "வாங்க", "கொண்டு", "home", "available", "free", "ghar pe", "ghar par", "aana", "aaiye", "mil jaunga",
+DELIVERY_WORDS = ["আসুন", "পাঠান", "দিন", "চাই", "দেবেন", "రండి", "తీసుకురండి", "పంపండి", "కావాలి", "ಬನ್ನಿ", "ತನ್ನಿ", "ಕಳುಹಿಸಿ", "ಬೇಕು", "വരൂ", "കൊണ്ടുവരൂ", "അയയ്ക്കൂ", "വേണം", "આવજો", "આવો", "મોકલો", "જોઈએ", "vaanga", "vanga", "kondu", "anuppunga", "வாங்க", "கொண்டு", "home", "available", "free", "ghar pe", "ghar par", "aana", "aaiye", "mil jaunga",
                   "घर पर", "வீட்டில்", "deliver", "come", "send", "bhej", "aa jao", "aana", "chahiye", "want it",
                   "works", "theek", "आ जाइए", "भेज", "चाहिए", "வாருங்கள்", "அனுப்ப", "வேண்டும்"]
-OFFTOPIC = ["match", "cricket", "score", "recommend", "weather", "movie", "joke", "phone batao",
+OFFTOPIC = ["ম্যাচ", "మ్యాచ్", "ಮ್ಯಾಚ್", "മാച്ച്", "મેચ", "match", "cricket", "score", "recommend", "weather", "movie", "joke", "phone batao",
             "accha phone", "good phone", "मैच", "जीता", "मौसम", "மேட்ச்", "ஜெயித்த", "வானிலை"]
 
-ADDRESS_HINTS = ["address", "pata", "पता", "முகவரி", "house no", "flat", "plot", "house",
+ADDRESS_HINTS = ["ঠিকানা", "পিনকোড", "చిరునామా", "పిన్‌కోడ్", "ವಿಳಾಸ", "ಪಿನ್‌ಕೋಡ್", "വിലാസം", "പിൻകോഡ്", "સરનામું", "પિનકોડ","address", "pata", "पता", "முகவரி", "house no", "flat", "plot", "house",
                  "ghar ka number", "pincode", "pin ", "पिनकोड", "பின்கோடு", "sector", "lane",
                  "landmark"]
 LANDMARK_PATTERNS = [
     re.compile(r"landmark(?:\s+is|\s+hai)?[:\s]+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bnear\s+([^,]+?)(?:,|$)", re.I),
-    re.compile(r"([^,]+?)\s+(?:ke paas|ke pass|के पास|அருகில்)", re.I),
+    re.compile(r"([^,]+?)\s*(?:ke paas|ke pass|के पास|அருகில்|-এর কাছে|এর কাছে| কাছে| దగ్గర| ಹತ್ತಿರ| സമീപം| അടുത്ത്| પાસે)", re.I),
     re.compile(r"\b(?:opposite|opp\.?)\s+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bbehind\s+([^,]+?)(?:,|$)", re.I),
 ]
@@ -150,8 +167,22 @@ def _contains(text: str, words) -> bool:
     return False
 
 
+def _ascii_digits(text: str) -> str:
+    """Native digits (০-৯, ०-९, ௦-௯, ...) to 0-9, so pincodes and times parse the same way."""
+    out = []
+    for ch in text:
+        if ch.isdigit() and not ("0" <= ch <= "9"):
+            try:
+                out.append(str(unicodedata.digit(ch)))
+                continue
+            except ValueError:
+                pass
+        out.append(ch)
+    return "".join(out)
+
+
 def parse(text: str) -> Parse:
-    raw = text.strip()
+    raw = _ascii_digits(text.strip())
     t = " " + raw.lower() + " "
     p = Parse(language=detect_language(raw))
 
@@ -208,7 +239,7 @@ def parse(text: str) -> Parse:
     return p
 
 
-CLOCK = re.compile(r"(\d{1,2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.|baje|बजे|மணி)", re.I)
+CLOCK = re.compile(r"(\d{1,2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.|baje|बजे|மணி|টায়|টা|గంటలకు|గంటకు|ಗಂಟೆಗೆ|മണിക്ക്|વાગ્યે)", re.I)
 
 
 def _slot_from_clock(t: str) -> Optional[str]:
@@ -242,6 +273,7 @@ def _parse_address(raw: str, t: str, p: Parse) -> None:
                   body.strip(), flags=re.I).strip()
     body = re.sub(r"(?i)^full address:\s*", "", body)
     body = re.sub(r"(?i)^(my|mera|meri|mere|new|naya|correct|sahi)?\s*(address|addr|pata)\s*(is|hai|:)*\s*:?\s*", "", body).strip()
+    body = re.sub(r"^(নতুন\s*)?(ঠিকানা|చిరునామా|ವಿಳಾಸ|വിലാസം|સરનામું|पता|முகவரி)\s*[:：-]\s*", "", body).strip()
     body = re.sub(r"(?i)\b(my\s+)?(pin\s*code|pincode|pin)\s*(is|:)?\s*\d{5,7}\s*(and|,)?\s*", "", body).strip(" ,")
     for pat in LANDMARK_PATTERNS:
         m = pat.search(body)

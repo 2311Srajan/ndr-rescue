@@ -10,7 +10,12 @@
       "en",
       "hinglish",
       "hi",
-      "ta"
+      "ta",
+      "bn",
+      "te",
+      "kn",
+      "ml",
+      "gu"
     ],
     "max_reattempt_days": 3,
     "tone": "friendly"
@@ -26,7 +31,12 @@
       "en",
       "hinglish",
       "hi",
-      "ta"
+      "ta",
+      "bn",
+      "te",
+      "kn",
+      "ml",
+      "gu"
     ],
     "max_reattempt_days": 3,
     "tone": "friendly"
@@ -43,7 +53,12 @@
       "en",
       "hinglish",
       "hi",
-      "ta"
+      "ta",
+      "bn",
+      "te",
+      "kn",
+      "ml",
+      "gu"
     ],
     "min_reattempt_days": 1,
     "max_reattempt_days": 3,
@@ -61,7 +76,12 @@
       "en",
       "hinglish",
       "hi",
-      "ta"
+      "ta",
+      "bn",
+      "te",
+      "kn",
+      "ml",
+      "gu"
     ],
     "max_reattempt_days": 3
   }

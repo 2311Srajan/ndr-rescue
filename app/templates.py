@@ -4,6 +4,8 @@ All customer-facing text lives here, so nothing the agent says is invented at ru
 no LLM ever writes a reply, which is how we guarantee no refund/discount promises.
 """
 
+LANGS = ("en", "hinglish", "hi", "ta", "bn", "te", "kn", "ml", "gu")
+
 SLOT_NAMES = {
     "en": {"morning": "morning (9am-12pm)", "afternoon": "afternoon (12-4pm)", "evening": "evening (4-8pm)"},
     "hinglish": {"morning": "subah (9-12)", "afternoon": "dopahar (12-4)", "evening": "shaam (4-8)"},
@@ -218,8 +220,8 @@ WEEKDAY_NAMES = {
 
 
 def render(key: str, lang: str, **kw) -> str:
-    lang = lang if lang in ("en", "hinglish", "hi", "ta") else "en"
-    return T[key][lang].format(**kw)
+    lang = lang if lang in LANGS else "en"
+    return T[key].get(lang, T[key]["en"]).format(**kw)
 
 
 MONTHS = {
@@ -247,3 +249,18 @@ def formal(text: str, lang: str, name: str) -> str:
     for a, b in swaps.get(lang, []):
         text = text.replace(a, b)
     return text
+
+
+# ---- extra languages (bn, te, kn, ml, gu), merged into the tables above ----
+from . import templates_extra as _x  # noqa: E402
+
+for _k, _v in _x.EXTRA.items():
+    T[_k].update(_v)
+SLOT_NAMES.update(_x.SLOT_NAMES)
+for _k, _v in _x.MISSING.items():
+    MISSING[_k].update(_v)
+AND.update(_x.AND)
+WEEKDAY_NAMES.update(_x.WEEKDAY_NAMES)
+MONTHS.update(_x.MONTHS)
+
+

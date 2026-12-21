@@ -347,7 +347,7 @@ class Agent:
 
     # ---------------------------------------------------------------- helpers
     def _lang(self, conv: dict) -> str:
-        if self.reply_language in ("en", "hinglish", "hi", "ta"):
+        if self.reply_language in tpl.LANGS:
             return self.reply_language
         return _l(conv.get("language"))
 
@@ -385,11 +385,11 @@ def _needs_llm(p: Parse, conv: dict) -> bool:
 
 
 def _lang_from_pref(pref: Optional[str]) -> str:
-    return pref if pref in ("en", "hi", "ta", "hinglish") else "en"
+    return pref if pref in tpl.LANGS else "en"
 
 
 def _l(lang: Optional[str]) -> str:
-    return lang if lang in ("en", "hi", "ta", "hinglish") else "en"
+    return lang if lang in tpl.LANGS else "en"
 
 
 def _now() -> str:
