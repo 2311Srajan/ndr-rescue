@@ -1,8 +1,10 @@
-"""An in-process stand-in for the Dellivery TMS sandbox, flaky on purpose.
+"""An in-process copy of the Dellivery TMS sandbox, flaky on purpose.
 
-Used by the tests, the eval harness and local demos. It reproduces what the brief warns
-about: random 500s, a 30/min rate limit, 50-per-page pagination, and writes that succeed
-but lose their response. It dedupes on Idempotency-Key the way Karan described.
+Mirrors the real sandbox's routes, response shapes and error format (checked against
+https://d2fx6o52qv8n2b.cloudfront.net on 21 Dec 2026). Used by the tests, the eval
+harness and the "demo" key. It reproduces what the brief warns about: random 500s,
+30 requests/min with 429 + Retry-After, next_page pagination, and writes that succeed
+but lose their response. It dedupes writes on Idempotency-Key, like the real one.
 """
 from __future__ import annotations
 
@@ -10,94 +12,137 @@ import json
 import random
 import re
 import time
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
 
-SERVICEABLE_PREFIXES = ("11", "12", "20", "22", "40", "41", "50", "56", "60", "64", "80")
+IST = timezone(timedelta(hours=5, minutes=30))
+# Pincodes the sample conversations use that the real sandbox serves.
+EXTRA_SERVICEABLE = {"110016", "226010", "400021", "411021", "500032", "560038",
+                     "600020", "641012", "800012"}
+
+
+def _err(status: int, code: str, message: str) -> httpx.Response:
+    return httpx.Response(status, json={"error": {"code": code, "message": message}})
 
 
 class FakeTMS:
     def __init__(self, events: list[dict], error_rate: float = 0.0,
                  lose_write_rate: float = 0.0, rate_per_min: Optional[int] = None,
-                 seed: int = 7):
-        self.events = {e["awb"]: dict(e) for e in events}
-        self.shipments = {e["awb"]: {"awb": e["awb"], "status": "NDR", "payment_mode": e.get("payment_mode"),
-                                     "reattempt": None, "address": dict(e.get("address", {})),
-                                     "history": []} for e in events}
+                 seed: int = 7, today: Optional[date] = None):
+        self.events = {e["awb"]: {**e, "status": "open"} for e in events}
+        self.shipments = {}
+        for e in events:
+            self.shipments[e["awb"]] = {
+                "awb": e["awb"], "brand": e.get("brand"), "status": "NDR",
+                "payment_mode": e.get("payment_mode", "COD"), "cod_amount": e.get("cod_amount"),
+                "address": dict(e.get("address", {})), "next_attempt": None, "opted_out": False,
+                "payment_link": None,
+                "timeline": [{"at": e.get("attempted_at"), "event": "DELIVERY_FAILED",
+                              "detail": e.get("reason_code")}]}
+        self.serviceable = {e.get("address", {}).get("pincode") for e in events} | EXTRA_SERVICEABLE
         self.error_rate, self.lose_write_rate = error_rate, lose_write_rate
         self.rate_per_min = rate_per_min
         self.rng = random.Random(seed)
         self.seen_keys: dict[str, dict] = {}
         self.writes: list[dict] = []
-        self.opt_outs: set[str] = set()
         self.calls: list[float] = []
+        self._today = today
 
-    # httpx transport entry point
+    @property
+    def opt_outs(self) -> set:
+        return {a for a, s in self.shipments.items() if s["opted_out"]}
+
+    def today(self) -> date:
+        return self._today or datetime.now(IST).date()
+
     def __call__(self, req: httpx.Request) -> httpx.Response:
         now = time.monotonic()
         if self.rate_per_min:
             self.calls = [t for t in self.calls if now - t < 60]
             if len(self.calls) >= self.rate_per_min:
-                return httpx.Response(429, headers={"Retry-After": "2"}, json={"error": "rate"})
+                return httpx.Response(429, headers={"Retry-After": "2"},
+                                      json={"error": {"code": "RATE_LIMITED", "message": "slow down"}})
             self.calls.append(now)
         if self.error_rate and self.rng.random() < self.error_rate:
-            return httpx.Response(500, json={"error": "internal"})
+            return _err(500, "INTERNAL", "random failure")
+        if not (req.headers.get("Authorization") or "").startswith("Bearer "):
+            return _err(401, "UNAUTHORIZED", "Missing or invalid API key")
         path = req.url.path
 
-        if req.method == "GET" and path == "/v1/ndr-events":
-            awb = req.url.params.get("awb")
-            evs = [self.events[awb]] if awb in self.events else ([] if awb else list(self.events.values()))
-            page = int(req.url.params.get("page", 1))
-            chunk = evs[(page - 1) * 50: page * 50]
-            total_pages = max(1, -(-len(evs) // 50))
-            return httpx.Response(200, json={"items": chunk, "page": page, "total_pages": total_pages})
+        if req.method == "GET" and path == "/v1/ndr":
+            q = req.url.params
+            evs = list(self.events.values())
+            if q.get("awb"):
+                evs = [e for e in evs if e["awb"] == q["awb"]]
+            if q.get("status"):
+                evs = [e for e in evs if e["status"] == q["status"]]
+            page, per = int(q.get("page", 1)), int(q.get("per_page", 50))
+            chunk = evs[(page - 1) * per: page * per]
+            nxt = page + 1 if page * per < len(evs) else None
+            return httpx.Response(200, json={"data": chunk, "page": page, "per_page": per,
+                                             "total": len(evs), "next_page": nxt})
 
         m = re.fullmatch(r"/v1/shipments/([^/]+)", path)
         if req.method == "GET" and m:
             s = self.shipments.get(m.group(1))
-            return httpx.Response(200, json=s) if s else httpx.Response(404, json={"error": "nf"})
+            return httpx.Response(200, json=s) if s else _err(404, "NOT_FOUND", "No such shipment")
 
-        m = re.fullmatch(r"/v1/pincodes/(\d+)", path)
+        m = re.fullmatch(r"/v1/pincodes/([^/]+)", path)
         if req.method == "GET" and m:
             pin = m.group(1)
-            ok = len(pin) == 6 and pin.startswith(SERVICEABLE_PREFIXES)
-            return httpx.Response(200, json={"pincode": pin, "serviceable": ok})
+            valid = bool(re.fullmatch(r"\d{6}", pin))
+            return httpx.Response(200, json={"pincode": pin, "valid": valid,
+                                             "serviceable": valid and pin in self.serviceable})
 
-        m = re.fullmatch(r"/v1/shipments/([^/]+)/actions", path)
+        m = re.fullmatch(r"/v1/shipments/([^/]+)/(reattempt|address|payment-mode|rto|opt-out)", path)
         if req.method == "POST" and m:
-            return self._write(m.group(1), json.loads(req.content), req.headers.get("Idempotency-Key"))
+            return self._write(m.group(1), m.group(2), json.loads(req.content or b"{}"),
+                               req.headers.get("Idempotency-Key"))
+        return _err(404, "NOT_FOUND", "No such route")
 
-        if req.method == "POST" and path == "/v1/opt-outs":
-            self.opt_outs.add(json.loads(req.content)["awb"])
-            return httpx.Response(200, json={"ok": True})
-        return httpx.Response(404, json={"error": "no route"})
-
-    def _write(self, awb: str, body: dict, key: Optional[str]) -> httpx.Response:
-        if key and key in self.seen_keys:
-            return httpx.Response(200, json=self.seen_keys[key])
+    def _write(self, awb: str, kind: str, body: dict, key: Optional[str]) -> httpx.Response:
         s = self.shipments.get(awb)
         if not s:
-            return httpx.Response(404, json={"error": "nf"})
-        a = body["action"]
-        if a == "reschedule":
-            s["reattempt"] = {"date": body["date"], "slot": body["slot"]}
+            return _err(404, "NOT_FOUND", "No such shipment")
+        if key and (awb, key) in self.seen_keys:
+            return httpx.Response(200, json=self.seen_keys[(awb, key)])
+        at = datetime.now(timezone.utc).isoformat()
+        if kind == "reattempt":
+            try:
+                d = date.fromisoformat(body["date"])
+            except (KeyError, ValueError):
+                return _err(422, "BAD_DATE", "date must be YYYY-MM-DD")
+            lo, hi = self.today(), self.today() + timedelta(days=3)
+            if not (lo <= d <= hi) or d.weekday() == 6:
+                return _err(422, "BAD_DATE", f"date must be between {lo} and {hi}, not Sunday")
+            if body.get("slot") not in ("morning", "afternoon", "evening"):
+                return _err(422, "BAD_SLOT", "slot must be morning, afternoon or evening")
+            s["next_attempt"] = {"date": body["date"], "slot": body["slot"]}
             s["status"] = "REATTEMPT_SCHEDULED"
-        elif a == "update_address":
-            if not body["pincode"].startswith(SERVICEABLE_PREFIXES):
-                return httpx.Response(422, json={"error": "pincode not serviceable"})
-            s["address"] = {"line1": body["line1"], "landmark": body["landmark"], "pincode": body["pincode"]}
-            s["status"] = "ADDRESS_UPDATED"
-        elif a == "convert_to_prepaid":
-            s["payment_mode"] = "PREPAID"
-            s["status"] = "PAYMENT_LINK_SENT"
-        elif a == "mark_rto":
+            s["timeline"].append({"at": at, "event": "REATTEMPT_SCHEDULED",
+                                  "detail": f"{body['date']} {body['slot']}"})
+        elif kind == "address":
+            if body.get("pincode") not in self.serviceable:
+                return _err(422, "NOT_SERVICEABLE", "We do not deliver to this pincode")
+            s["address"] = {k: body.get(k) for k in ("line1", "landmark", "city", "pincode")}
+            s["timeline"].append({"at": at, "event": "ADDRESS_UPDATED", "detail": body.get("pincode")})
+        elif kind == "payment-mode":
+            s["payment_mode"] = "PREPAID_PENDING"
+            s["payment_link"] = f"https://pay.dellivery.example/{awb}"
+            s["timeline"].append({"at": at, "event": "PAYMENT_LINK_SENT", "detail": "prepaid"})
+        elif kind == "rto":
             s["status"] = "RTO_CONFIRMED"
-        s["history"].append(a)
-        self.writes.append({"awb": awb, **body})
-        result = {"ok": True, "awb": awb, "status": s["status"]}
+            s["timeline"].append({"at": at, "event": "RTO_CONFIRMED", "detail": body.get("reason")})
+        elif kind == "opt-out":
+            s["opted_out"] = True
+            s["timeline"].append({"at": at, "event": "OPTED_OUT", "detail": None})
+        self.writes.append({"awb": awb, "kind": kind, **body})
+        result = {k: s[k] for k in ("awb", "status", "next_attempt", "address", "payment_mode",
+                                    "payment_link", "opted_out")}
         if key:
-            self.seen_keys[key] = result
+            self.seen_keys[(awb, key)] = result
         if self.lose_write_rate and self.rng.random() < self.lose_write_rate:
-            return httpx.Response(504, json={"error": "gateway timeout"})  # write landed anyway
+            return _err(504, "GATEWAY_TIMEOUT", "upstream timed out")  # the write landed anyway
         return httpx.Response(200, json=result)

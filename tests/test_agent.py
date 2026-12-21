@@ -22,7 +22,7 @@ def ndr(awb="A1", reason="CUSTOMER_NOT_REACHABLE", lang="en", phone="9876543210"
 @pytest.fixture
 def env(tmp_path):
     def make(events, today=MONDAY, **fake_kw):
-        fake = FakeTMS(events, **fake_kw)
+        fake = FakeTMS(events, today=today, **fake_kw)
         tms = lambda k: DelliveryTMS("https://t", k, transport=httpx.MockTransport(fake),
                                      sleep=lambda s: None, rate_per_min=10**6)
         return Agent(Store(str(tmp_path / "db.sqlite")), tms, today=lambda: today), fake
@@ -38,7 +38,7 @@ def test_reschedule_confirm_write(env):
     cid = agent.start("A1", "k")["conversation_id"]
     out = talk(agent, cid, "tomorrow evening please", "yes")
     assert "Tue 22 Dec" in out[0] and "Done" in out[1]
-    assert fake.shipments["A1"]["reattempt"] == {"date": "2026-12-22", "slot": "evening"}
+    assert fake.shipments["A1"]["next_attempt"] == {"date": "2026-12-22", "slot": "evening"}
 
 
 def test_no_sunday(env):
@@ -59,7 +59,7 @@ def test_asks_for_missing_slot(env):
     cid = agent.start("A1", "k")["conversation_id"]
     out = talk(agent, cid, "I'll be home tomorrow", "evening", "yes")
     assert "morning, afternoon or evening" in out[0]
-    assert fake.shipments["A1"]["reattempt"]["slot"] == "evening"
+    assert fake.shipments["A1"]["next_attempt"]["slot"] == "evening"
 
 
 def test_lost_write_response_no_double_booking(env):
@@ -93,7 +93,7 @@ def test_stop_opts_out_everywhere(env):
     cid = agent.start("A1", "k")["conversation_id"]
     assert len(talk(agent, cid, "STOP")) == 1
     assert talk(agent, cid, "hello?") == []
-    assert "A1" in fake.opt_outs
+    assert "A1" in fake.opt_outs and fake.shipments["A1"]["opted_out"]
     # same phone, new shipment: never messaged
     assert agent.start("A2", "k")["messages"] == []
 
@@ -148,7 +148,7 @@ def test_human_takeover_silences_bot(env):
     agent.takeover(cid, "fatima")
     assert talk(agent, cid, "tomorrow evening") == []
     agent.human_resolve(cid, "fatima", "reattempt", {"day_offset": 1, "slot": "evening"})
-    assert fake.shipments["A1"]["reattempt"]["date"] == "2026-12-22"
+    assert fake.shipments["A1"]["next_attempt"]["date"] == "2026-12-22"
 
 
 def test_restart_does_not_duplicate_conversation(env):

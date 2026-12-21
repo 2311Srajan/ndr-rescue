@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app.tms_client import TMSClient, TMSError, TokenBucket
+from app.tms_client import DelliveryTMS, TMSError, TokenBucket
 
 
 class FakeTMS:
@@ -21,16 +21,16 @@ class FakeTMS:
         if self.fail_first > 0:
             self.fail_first -= 1
             return httpx.Response(500, json={"error": "random"})
-        if req.url.path == "/v1/ndr-events":
+        if req.url.path == "/v1/ndr":
             page = int(req.url.params.get("page", 1))
             items = [{"awb": f"AWB{page}{i}"} for i in range(self.per_page)]
-            return httpx.Response(200, json={"items": items, "page": page,
-                                             "total_pages": self.pages})
+            return httpx.Response(200, json={"data": items, "page": page,
+                                             "next_page": page + 1 if page < self.pages else None})
         if req.method == "GET" and req.url.path.startswith("/v1/shipments/"):
-            return httpx.Response(200, json={"awb": "A1", "reattempt_date": self.reattempt})
+            return httpx.Response(200, json={"awb": "A1", "next_attempt": self.reattempt})
         if req.method == "POST":
             self.writes.append(json.loads(req.content))
-            self.reattempt = self.writes[-1]["date"]
+            self.reattempt = {"date": self.writes[-1]["date"], "slot": self.writes[-1]["slot"]}
             if self.lose_write_response:
                 self.lose_write_response = False
                 return httpx.Response(502, json={"error": "gateway"})
@@ -39,7 +39,7 @@ class FakeTMS:
 
 
 def client(fake):
-    return TMSClient("https://tms.test", "k", transport=httpx.MockTransport(fake),
+    return DelliveryTMS("https://tms.test", "k", transport=httpx.MockTransport(fake),
                      sleep=lambda s: None, rate_per_min=10_000)
 
 
@@ -64,8 +64,7 @@ def test_pagination_reads_every_page():
 def test_lost_write_response_does_not_double_reschedule():
     fake = FakeTMS(lose_write_response=True)
     c = client(fake)
-    applied = lambda s: s.get("reattempt_date") == "2026-12-24"
-    r = c.write_action("A1", "reschedule", {"date": "2026-12-24"}, applied)
+    r = c.apply("A1", "reschedule", {"date": "2026-12-24", "slot": "evening"})
     assert r["status"] == "applied_response_lost"
     assert len(fake.writes) == 1
 
@@ -73,9 +72,8 @@ def test_lost_write_response_does_not_double_reschedule():
 def test_repeat_write_is_skipped():
     fake = FakeTMS()
     c = client(fake)
-    applied = lambda s: s.get("reattempt_date") == "2026-12-24"
-    c.write_action("A1", "reschedule", {"date": "2026-12-24"}, applied)
-    r = c.write_action("A1", "reschedule", {"date": "2026-12-24"}, applied)
+    c.apply("A1", "reschedule", {"date": "2026-12-24", "slot": "evening"})
+    r = c.apply("A1", "reschedule", {"date": "2026-12-24", "slot": "evening"})
     assert r["status"] == "already_applied"
     assert len(fake.writes) == 1
 

@@ -26,7 +26,7 @@ for h in logging.getLogger().handlers:
     h.addFilter(PIIFilter())
 log = logging.getLogger("api")
 
-TMS_BASE_URL = os.environ.get("TMS_BASE_URL", "https://d1koyi9gmfyw6w.cloudfront.net")
+TMS_BASE_URL = os.environ.get("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net")
 EVAL_HOOKS = os.environ.get("EVAL_HOOKS", "0") == "1"
 OPS_TOKEN = os.environ.get("OPS_TOKEN", "")
 REMINDER_MIN = float(os.environ.get("REMINDER_MINUTES", "30"))

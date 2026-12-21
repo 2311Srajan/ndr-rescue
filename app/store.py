@@ -12,7 +12,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY, awb TEXT, ndr_id TEXT, brand TEXT, reason_code TEXT,
   language TEXT, state TEXT, pending TEXT, outcome TEXT, customer_name TEXT,
-  phone_hash TEXT, phone_masked TEXT, cod_amount REAL, item TEXT, tms_key TEXT,
+  phone_hash TEXT, phone_masked TEXT, cod_amount REAL, item TEXT, tms_key TEXT, city TEXT,
   human_takeover INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT,
   last_agent_at TEXT, last_customer_at TEXT, reminder_sent_at TEXT, resolved_at TEXT,
   llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0

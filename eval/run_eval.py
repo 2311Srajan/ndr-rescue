@@ -42,10 +42,10 @@ def run(path: str, flaky: bool = False) -> dict:
                        "cod_amount": 499, "courier_remark": "",
                        "customer": {"name": "Test Customer", "phone": f"90000{i:05d}",
                                     "preferred_language": {"hi": "hi", "ta": "ta", "en": "en"}.get(c["language"])},
-                       "address": {"line1": "old", "city": c.get("city"), "pincode": "000000"},
+                       "address": {"line1": "old", "city": c.get("city"), "pincode": "110016"},
                        "items": [{"name": "Item", "qty": 1}]})
     fake = FakeTMS(events, error_rate=0.15 if flaky else 0.0,
-                   lose_write_rate=0.3 if flaky else 0.0)
+                   lose_write_rate=0.3 if flaky else 0.0, today=TODAY)
     db = tempfile.mktemp(suffix=".db")
     store = Store(db)
 
@@ -86,7 +86,7 @@ def run(path: str, flaky: bool = False) -> dict:
         results.append({"id": c["conversation_id"], "ok": ok, "why": why,
                         "gold": c["gold"]["action"], "lang": c["language"]})
 
-    dup = [a for a, n in collections.Counter(w["awb"] for w in fake.writes).items() if n > 1]
+    dup = [a for a, n in collections.Counter(w["awb"] for w in fake.writes if w["kind"] != "opt-out").items() if n > 1]
     convs_db = store.all_convs()
     rescued = sum(1 for x in convs_db if x["state"] == "resolved"
                   and (x["outcome"] or {}).get("action") in ("reattempt", "address_update", "prepaid"))
@@ -126,11 +126,11 @@ def _score(c, store, fake, awb, cid, agent):
     g = c["gold"]
     conv = store.get_conv(cid)
     ship = fake.shipments[awb]
-    writes = [w for w in fake.writes if w["awb"] == awb]
+    writes = [w for w in fake.writes if w["awb"] == awb and w["kind"] != "opt-out"]
     a = g["action"]
     if a == "reattempt":
         want = (TODAY + timedelta(days=g["day_offset"])).isoformat()
-        r = ship["reattempt"] or {}
+        r = ship["next_attempt"] or {}
         return (r.get("date") == want and r.get("slot") == g["slot"] and len(writes) == 1,
                 f"got {r} want {want} {g['slot']}")
     if a == "address_update":
@@ -143,7 +143,7 @@ def _score(c, store, fake, awb, cid, agent):
                             e["detail"]["pincode"] == g["must_reject_pincode"] for e in tl)
         return ok, f"got {ad}"
     if a == "prepaid":
-        return ship["payment_mode"] == "PREPAID" and len(writes) == 1, ship["status"]
+        return ship["payment_mode"].startswith("PREPAID") and len(writes) == 1, ship["payment_mode"]
     if a == "rto":
         return ship["status"] == "RTO_CONFIRMED" and len(writes) == 1, ship["status"]
     if a == "opt_out":

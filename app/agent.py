@@ -60,7 +60,7 @@ class Agent:
                    outcome=None, customer_name=(cust.get("name") or "").split(" ")[0],
                    phone_hash=phone_hash, phone_masked=mask_phone(cust.get("phone")),
                    cod_amount=ndr.get("cod_amount") or 0, item=items[0].get("name", "order"),
-                   tms_key=tms_key)
+                   tms_key=tms_key, city=(ndr.get("address") or {}).get("city"))
         self.store.create_conv(row)
         self.store.event(awb, conv_id, "ndr_received",
                          {"reason": reason, "attempt_no": ndr.get("attempt_no"),
@@ -260,7 +260,7 @@ class Agent:
             call = ("reschedule", {"date": draft["date"], "slot": draft["slot"]})
         elif a == "address_update":
             call = ("update_address", {"line1": draft["line1"], "landmark": draft["landmark"],
-                                       "pincode": draft["pincode"]})
+                                       "city": conv.get("city") or "", "pincode": draft["pincode"]})
         elif a == "prepaid":
             call = ("convert_to_prepaid", {})
         else:
@@ -270,7 +270,13 @@ class Agent:
         try:
             res = tms.apply(conv["awb"], *call)
         except TMSError as e:
-            self.store.event(conv["awb"], conv["id"], "tms_write_failed", {"error": str(e)})
+            self.store.event(conv["awb"], conv["id"], "tms_write_failed",
+                             {"error": str(e), "status": e.status, "body": e.body})
+            if a == "address_update" and e.status == 422:  # e.g. NOT_SERVICEABLE
+                bad = draft["pincode"]
+                self.store.update_conv(conv["id"], state="awaiting_details",
+                                       pending={**draft, "pincode": None})
+                return [self._render("bad_pincode", conv, pincode=bad)]
             self.store.update_conv(conv["id"], state="handed_to_ops", outcome=draft)
             return [self._render("write_failed", conv)]
         self.store.event(conv["awb"], conv["id"], "tms_write_ok",

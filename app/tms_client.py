@@ -27,13 +27,17 @@ import httpx
 
 log = logging.getLogger("tms")
 
-# Endpoint map. Kept in one place so it can be matched to the sandbox docs.
+# Endpoint map, as documented at the sandbox root (GET /).
 PATHS = {
-    "ndr_events": "/v1/ndr-events",
+    "ndr": "/v1/ndr",                                   # ?status=open|closed&page=&per_page=&awb=
     "shipment": "/v1/shipments/{awb}",
-    "actions": "/v1/shipments/{awb}/actions",
+    "reattempt": "/v1/shipments/{awb}/reattempt",       # {"date","slot","note"}
+    "address": "/v1/shipments/{awb}/address",           # {"line1","landmark","city","pincode"}
+    "payment_mode": "/v1/shipments/{awb}/payment-mode", # {"mode":"prepaid"}
+    "rto": "/v1/shipments/{awb}/rto",                   # {"reason"}
+    "opt_out": "/v1/shipments/{awb}/opt-out",           # {}
     "pincode": "/v1/pincodes/{pincode}",
-    "opt_out": "/v1/opt-outs",
+    "tenants": "/v1/sandbox/tenants",
 }
 
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
@@ -150,7 +154,12 @@ class TMSClient:
                 return
             cursor = data.get("next_cursor") or (data.get("pagination") or {}).get("next_cursor")
             nxt = data.get("next")
-            if cursor:
+            if "next_page" in data:
+                if not data["next_page"]:
+                    return
+                page = data["next_page"]
+                params["page"] = page
+            elif cursor:
                 params["cursor"] = cursor
             elif nxt and isinstance(nxt, str) and nxt.startswith("/"):
                 path, params = nxt, {}
@@ -160,15 +169,15 @@ class TMSClient:
             else:
                 return
 
-    def list_ndr_events(self, **filters) -> Iterator[dict]:
-        return self.iter_pages(PATHS["ndr_events"], filters)
+    def list_ndr_events(self, status: str = "open", per_page: int = 50) -> Iterator[dict]:
+        return self.iter_pages(PATHS["ndr"], {"status": status, "page": 1, "per_page": per_page})
 
     def get_shipment(self, awb: str) -> dict:
         return self.request("GET", PATHS["shipment"].format(awb=awb))
 
     # ---------- idempotent writes ----------
     def write_action(self, awb: str, action: str, payload: dict,
-                     already_applied: Callable[[dict], bool]) -> dict:
+                     already_applied: Callable[[dict], bool], path: Optional[str] = None) -> dict:
         """Apply one outcome to the TMS exactly once.
 
         `already_applied(shipment)` returns True if the shipment already reflects this
@@ -179,8 +188,7 @@ class TMSClient:
         key = idempotency_key(awb, action, payload)
         if already_applied(self.get_shipment(awb)):
             return {"status": "already_applied", "idempotency_key": key}
-        path = PATHS["actions"].format(awb=awb)
-        body = {"action": action, **payload}
+        body = dict(payload)
         for attempt in range(4):
             try:
                 result = self.request("POST", path, retry=False, json=body,
@@ -199,35 +207,39 @@ class TMSClient:
 
 
 # ---------- domain helpers ----------
-def _blob(shipment: Any) -> str:
-    return json.dumps(shipment, ensure_ascii=False).lower()
-
-
+# action name -> (path key, check on the shipment that the write has landed)
 def _applied_check(action: str, payload: dict) -> Callable[[dict], bool]:
     """Does the shipment, as the TMS reports it, already show this outcome?"""
-    def check(shipment: dict) -> bool:
-        b = _blob(shipment)
+    def check(sh: dict) -> bool:
         if action == "reschedule":
-            return payload["date"] in b and payload["slot"] in b
+            na = sh.get("next_attempt") or {}
+            return na.get("date") == payload["date"] and na.get("slot") == payload["slot"]
         if action == "update_address":
-            return payload["pincode"] in b and payload["line1"].lower() in b
+            ad = sh.get("address") or {}
+            return ad.get("pincode") == payload["pincode"] and \
+                (ad.get("line1") or "").strip().lower() == payload["line1"].strip().lower()
         if action == "convert_to_prepaid":
-            return "prepaid" in b
+            return str(sh.get("payment_mode", "")).upper().startswith("PREPAID")
         if action == "mark_rto":
-            return "rto" in b
+            return str(sh.get("status", "")).upper() == "RTO_CONFIRMED"
+        if action == "opt_out":
+            return bool(sh.get("opted_out"))
         return False
     return check
+
+
+ACTION_PATH = {"reschedule": "reattempt", "update_address": "address",
+               "convert_to_prepaid": "payment_mode", "mark_rto": "rto", "opt_out": "opt_out"}
 
 
 class DelliveryTMS(TMSClient):
     """The calls the agent needs, on top of the generic client."""
 
     def ndr_for_awb(self, awb: str) -> dict:
-        for ev in self.iter_pages(PATHS["ndr_events"], {"awb": awb}):
+        for ev in self.iter_pages(PATHS["ndr"], {"awb": awb}):
             if ev.get("awb") == awb:
                 return ev
-        shipment = self.get_shipment(awb)
-        return shipment.get("ndr") or shipment
+        raise TMSError(f"no NDR for {awb}", 404)
 
     def pincode_serviceable(self, pincode: str) -> bool:
         try:
@@ -237,18 +249,17 @@ class DelliveryTMS(TMSClient):
                 return False
             raise
         if isinstance(data, dict):
-            for k in ("serviceable", "is_serviceable", "deliverable", "ok"):
-                if k in data:
-                    return bool(data[k])
+            return bool(data.get("valid", True)) and bool(data.get("serviceable", True))
         return True
 
     def apply(self, awb: str, action: str, payload: dict) -> dict:
-        return self.write_action(awb, action, payload, _applied_check(action, payload))
+        if action == "convert_to_prepaid":
+            payload = {"mode": "prepaid"}
+        path = PATHS[ACTION_PATH[action]].format(awb=awb)
+        return self.write_action(awb, action, payload, _applied_check(action, payload), path=path)
 
-    def opt_out(self, awb: str) -> Any:
-        key = idempotency_key(awb, "opt_out", {})
-        return self.request("POST", PATHS["opt_out"], json={"awb": awb},
-                            headers={"Idempotency-Key": key})
+    def opt_out(self, awb: str) -> dict:
+        return self.apply(awb, "opt_out", {})
 
 
 def _body(resp: httpx.Response) -> Any:

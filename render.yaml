@@ -8,7 +8,7 @@ services:
       - key: EVAL_HOOKS
         value: "1"
       - key: TMS_BASE_URL
-        value: https://d1koyi9gmfyw6w.cloudfront.net
+        value: https://d2fx6o52qv8n2b.cloudfront.net
       - key: DB_PATH
         value: /tmp/ndr.db
       - key: TMS_API_KEY
