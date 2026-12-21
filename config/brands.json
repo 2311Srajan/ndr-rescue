@@ -15,7 +15,10 @@
       "te",
       "kn",
       "ml",
-      "gu"
+      "gu",
+      "mr",
+      "pa",
+      "or"
     ],
     "max_reattempt_days": 3,
     "tone": "friendly"
@@ -36,7 +39,10 @@
       "te",
       "kn",
       "ml",
-      "gu"
+      "gu",
+      "mr",
+      "pa",
+      "or"
     ],
     "max_reattempt_days": 3,
     "tone": "friendly"
@@ -58,7 +64,10 @@
       "te",
       "kn",
       "ml",
-      "gu"
+      "gu",
+      "mr",
+      "pa",
+      "or"
     ],
     "min_reattempt_days": 1,
     "max_reattempt_days": 3,
@@ -81,7 +90,10 @@
       "te",
       "kn",
       "ml",
-      "gu"
+      "gu",
+      "mr",
+      "pa",
+      "or"
     ],
     "max_reattempt_days": 3
   }

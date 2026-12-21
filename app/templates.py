@@ -4,7 +4,7 @@ All customer-facing text lives here, so nothing the agent says is invented at ru
 no LLM ever writes a reply, which is how we guarantee no refund/discount promises.
 """
 
-LANGS = ("en", "hinglish", "hi", "ta", "bn", "te", "kn", "ml", "gu")
+LANGS = ("en", "hinglish", "hi", "ta", "bn", "te", "kn", "ml", "gu", "mr", "pa", "or")
 
 SLOT_NAMES = {
     "en": {"morning": "morning (9am-12pm)", "afternoon": "afternoon (12-4pm)", "evening": "evening (4-8pm)"},
@@ -275,6 +275,7 @@ def formal(text: str, lang: str, name: str) -> str:
 
 # ---- extra languages (bn, te, kn, ml, gu), merged into the tables above ----
 from . import templates_extra as _x  # noqa: E402
+from . import templates_extra2 as _x2  # noqa: E402
 
 for _k, _v in _x.EXTRA.items():
     T[_k].update(_v)
@@ -284,5 +285,12 @@ for _k, _v in _x.MISSING.items():
 AND.update(_x.AND)
 WEEKDAY_NAMES.update(_x.WEEKDAY_NAMES)
 MONTHS.update(_x.MONTHS)
-
-
+for _mod in (_x2,):
+    for _k, _v in _mod.EXTRA.items():
+        T[_k].update(_v)
+    SLOT_NAMES.update(_mod.SLOT_NAMES)
+    for _k, _v in _mod.MISSING.items():
+        MISSING[_k].update(_v)
+    AND.update(_mod.AND)
+    WEEKDAY_NAMES.update(_mod.WEEKDAY_NAMES)
+    MONTHS.update(_mod.MONTHS)

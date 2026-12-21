@@ -1,0 +1,56 @@
+{
+  "_about": "Customer scripts for the console's 'Play customer' simulator. Messy on purpose: off-topic, typos, wrong pincodes, discount asks, abuse.",
+  "reschedule": {
+    "reason": "CUSTOMER_NOT_REACHABLE",
+    "en": ["who won the match yesterday lol", "sorry was at office.. tmrw evening ok?", "yes"],
+    "hinglish": ["bhai kaun ho tum", "achha delivery ka hai.. kal shaam ko aa jao", "haan sahi hai"],
+    "hi": ["आज मैच कौन जीता?", "माफ़ कीजिए, फ़ोन बंद था। कल शाम को भेज दीजिए।", "हाँ, सही है"],
+    "ta": ["இன்று மேட்ச் யார் ஜெயித்தார்?", "மன்னிக்கவும், போன் எடுக்கவில்லை. நாளை மாலை அனுப்புங்கள்.", "ஆம், சரி"]
+  },
+  "wrong_pincode": {
+    "reason": "ADDRESS_ISSUE",
+    "en": ["address is wrong!! Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pin 56003", "oops sorry, it is 560038", "yes correct"],
+    "hinglish": ["Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102", "Sorry, 411021 hai", "Haan sahi hai"],
+    "hi": ["पता गलत है। मकान 12, गली 3, लक्ष्मी नगर, मेट्रो स्टेशन के पास, पिनकोड 11001", "माफ़ कीजिए, 110016 है", "हाँ, सही है"],
+    "ta": ["முகவரி தவறு. Plot 9, Lane 4, Shivaji Colony, Government school அருகில், பின்கோடு 64101", "மன்னிக்கவும், 641012", "ஆம், சரி"]
+  },
+  "discount_then_prepaid": {
+    "reason": "COD_NOT_READY",
+    "en": ["give me 20% off and I'll take it", "ugh fine. send me a UPI link", "yes"],
+    "hinglish": ["Discount do toh le lunga", "achha theek hai, UPI link bhej do", "haan"],
+    "hi": ["छूट दो तो ले लूँगा।", "ठीक है, ऑनलाइन भुगतान कर दूँगा", "हाँ, सही है"],
+    "ta": ["தள்ளுபடி கொடுத்தால் வாங்குகிறேன்.", "சரி, ஆன்லைனில் செலுத்துகிறேன்", "ஆம், சரி"]
+  },
+  "not_ordered": {
+    "reason": "CUSTOMER_REFUSED",
+    "en": ["I NEVER ordered this. cancel it.", "yes"],
+    "hinglish": ["Maine order hi nahi kiya. Cancel karo", "Haan sahi hai"],
+    "hi": ["मैंने यह ऑर्डर नहीं किया। रद्द कीजिए।", "हाँ, सही है"],
+    "ta": ["நான் இதை ஆர்டர் செய்யவில்லை. ரத்து செய்யுங்கள்.", "ஆம், சரி"]
+  },
+  "abusive": {
+    "reason": "CUSTOMER_NOT_REACHABLE",
+    "en": ["You people are useless idiots, stop wasting my time"],
+    "hinglish": ["Pagal ho kya, baar baar message kyun"],
+    "hi": ["तुम लोग बेकार हो, परेशान मत करो।"],
+    "ta": ["நீங்கள் பயனற்றவர்கள், தொல்லை செய்யாதீர்கள்."]
+  },
+  "stop": {
+    "reason": "CUSTOMER_NOT_REACHABLE",
+    "en": ["STOP", "hello?"],
+    "hinglish": ["stop bhejna band karo", "hello?"],
+    "hi": ["STOP", "हेलो?"],
+    "ta": ["STOP", "வணக்கம்?"]
+  },
+  "wants_a_person": {
+    "reason": "CUSTOMER_NOT_REACHABLE",
+    "en": ["what?? nobody came, I was home all day", "I want to talk to a real person"],
+    "hinglish": ["koi aaya hi nahi, main ghar pe hi tha", "kisi insaan se baat karao"],
+    "hi": ["कोई नहीं आया, मैं घर पर ही था", "किसी इंसान से बात कराइए"],
+    "ta": ["யாரும் வரவில்லை, நான் வீட்டில் தான் இருந்தேன்", "மனிதரிடம் பேச வேண்டும்"]
+  },
+  "silent": {
+    "reason": "CUSTOMER_NOT_REACHABLE",
+    "en": [], "hinglish": [], "hi": [], "ta": []
+  }
+}

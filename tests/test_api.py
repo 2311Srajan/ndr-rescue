@@ -75,3 +75,18 @@ def test_demo_start(client):
     r = c.post("/api/demo/start").json()
     assert r["chat_url"].startswith("/chat/")
     assert c.get(r["chat_url"]).status_code == 200
+
+
+def test_play_customer_simulator_all_scenarios_and_languages(client):
+    c, m = client
+    sc = c.get("/api/demo/scenarios").json()
+    expect = {"reschedule": "resolved", "wrong_pincode": "resolved", "discount_then_prepaid": "resolved",
+              "not_ordered": "resolved", "abusive": "closed", "stop": "opted_out",
+              "wants_a_person": "needs_person", "silent": "awaiting_details"}
+    for scenario in sc["scenarios"]:
+        for lang in sc["languages"]:
+            d = c.post("/api/demo/simulate", json={"scenario": scenario, "language": lang}).json()
+            for line in d["turns"]:
+                c.post(f"/api/chat/{d['conversation_id']}/messages", json={"text": line})
+            state = c.get(f"/api/ops/conversations/{d['conversation_id']}").json()["conversation"]["state"]
+            assert state == expect[scenario], (scenario, lang, state)

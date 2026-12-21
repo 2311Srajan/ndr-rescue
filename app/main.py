@@ -194,6 +194,37 @@ def demo_start():
     raise HTTPException(409, "no fresh demo NDR found")
 
 
+_SIM = _j.load(open(Path(__file__).parent.parent / "config" / "sim_scripts.json"))
+_SIM_LANG = {"en": "en", "hinglish": None, "hi": "hi", "ta": "ta"}
+
+
+class SimBody(BaseModel):
+    scenario: str = "reschedule"
+    language: str = "en"
+
+
+@app.get("/api/demo/scenarios")
+def demo_scenarios():
+    return {"scenarios": [k for k in _SIM if not k.startswith("_")], "languages": list(_SIM_LANG)}
+
+
+@app.post("/api/demo/simulate")
+def demo_simulate(body: SimBody):
+    """'Play customer': starts a demo NDR with the scenario's reason and returns the customer's
+    script; the console then sends each line through the real chat endpoint."""
+    sc = _SIM.get(body.scenario)
+    if not sc or body.language not in _SIM_LANG:
+        raise HTTPException(400, "unknown scenario or language")
+    for _ in range(50):
+        ev = _random.choice([e for e in _events if e["reason_code"] == sc["reason"]])
+        if not store.open_conv_for_awb(ev["awb"]):
+            ev = {**ev, "customer": {**ev["customer"], "preferred_language": _SIM_LANG[body.language]}}
+            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev)
+            return {"conversation_id": out["conversation_id"], "awb": ev["awb"],
+                    "turns": sc[body.language], "silent": not sc[body.language]}
+    raise HTTPException(409, "no fresh demo NDR found")
+
+
 @app.get("/ops", response_class=HTMLResponse, include_in_schema=False)
 def ops_page():
     return FileResponse(STATIC / "ops.html")
@@ -340,18 +371,29 @@ def poll_loop():
     key = os.environ.get("TMS_API_KEY")
     every = float(os.environ.get("POLL_SECONDS", "60"))
     max_new = int(os.environ.get("POLL_MAX_NEW", "25"))  # per cycle, to stay gentle on 30 req/min
+    fresh_hours = float(os.environ.get("POLL_SINCE_HOURS", "24"))  # only NDRs that failed recently
     while key:
         try:
             started = 0
             for ev in tms_for_key(key).list_ndr_events():
                 if started >= max_new:
                     break
-                if not store.open_conv_for_awb(ev["awb"]):
-                    agent.start(ev["awb"], key, ndr=ev)
-                    started += 1
+                if not _fresh(ev, fresh_hours) or store.open_conv_for_awb(ev["awb"]):
+                    continue
+                agent.start(ev["awb"], key, ndr=ev)
+                store.event(ev["awb"], None, "picked_up_by_poller")
+                started += 1
         except Exception as e:  # keep polling whatever happens
             log.warning("poll failed: %s", e)
         time.sleep(every)
+
+
+def _fresh(ev: dict, hours: float) -> bool:
+    try:
+        at = datetime.fromisoformat(ev["attempted_at"].replace("Z", "+00:00"))
+    except (KeyError, ValueError, AttributeError):
+        return True
+    return datetime.now(timezone.utc) - at <= timedelta(hours=hours)
 
 
 def reminder_loop():

@@ -46,7 +46,11 @@
 </style>
 </head>
 <body>
-<header><h1>Dellivery · NDR rescue desk</h1><span><button id="demo" title="Starts a chat for a random pilot NDR on the built-in test TMS">Start demo chat</button> <span class="muted" id="updated"></span></span></header>
+<header><h1>Dellivery · NDR rescue desk</h1><span class="sim">
+  <label>Play customer <select id="simScenario" aria-label="Scenario"></select></label>
+  <select id="simLang" aria-label="Customer language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+  <button id="simGo" class="primary">Play</button>
+  <button id="demo" title="Opens an empty customer chat for a random pilot NDR on the built-in test TMS">Open blank chat</button> <span class="muted" id="updated"></span></span></header>
 <section class="kpis" id="kpis"></section>
 <main>
   <section class="panel">
@@ -129,11 +133,28 @@ async function show(){
     });
   }
 }
+const SC_NAMES = {reschedule:"New slot (messy, off-topic first)", wrong_pincode:"Wrong pincode, then fixed", discount_then_prepaid:"Asks discount, then pays online", not_ordered:"Says 'never ordered'", abusive:"Abusive", stop:"Sends STOP", wants_a_person:"Courier never came, wants a person", silent:"Never replies (reminder, then voice call)"};
+fetch("/api/demo/scenarios").then(r => r.json()).then(d => { $("simScenario").innerHTML = d.scenarios.map(s => `<option value="${s}">${SC_NAMES[s] || s}</option>`).join(""); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+$("simGo").onclick = async () => {
+  $("simGo").disabled = true;
+  const r = await fetch("/api/demo/simulate", {method:"POST", headers:H, body: JSON.stringify({scenario: $("simScenario").value, language: $("simLang").value})});
+  const d = await r.json(); if (!r.ok) { alert(d.detail); $("simGo").disabled = false; return; }
+  selected = d.conversation_id; $("state").value = ""; $("reason").value = ""; $("language").value = ""; $("q").value = "";
+  await tick();
+  for (const line of d.turns) {
+    await sleep(1800);
+    await fetch(`/api/chat/${d.conversation_id}/messages`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text: line})});
+    await tick();
+  }
+  if (d.silent) { await fetch(`/api/ops/conversations/${d.conversation_id}/call`, {method:"POST", headers:H, body: JSON.stringify({agent:"simulator"})}); await tick(); window.open(`/chat/${d.conversation_id}`, "_blank"); }
+  $("simGo").disabled = false;
+};
 $("demo").onclick = async () => {
   const r = await fetch("/api/demo/start", {method:"POST", headers:H}); const d = await r.json();
   if (d.chat_url) { window.open(d.chat_url, "_blank"); selected = d.conversation_id; tick(); }
 };
-function tick(){ kpis(); list(); if (selected) show(); }
+async function tick(){ await Promise.all([kpis(), list(), selected ? show() : null]); }
 tick(); setInterval(tick, 5000);
 </script>
 </body>

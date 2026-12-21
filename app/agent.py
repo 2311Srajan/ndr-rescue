@@ -112,7 +112,7 @@ class Agent:
             p = self.llm.enrich(p, text, conv) or p
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
-        if p.language and p.language != conv["language"]:
+        if p.language and p.language != conv["language"] and _should_switch(conv["language"], p.language, text):
             self.store.update_conv(conv_id, language=p.language)
         conv = self.store.get_conv(conv_id)
 
@@ -396,7 +396,8 @@ class Agent:
 
     # ------------------------------------------------------------ voice call
     VOICE_LOCALES = {"en": "en-IN", "hinglish": "hi-IN", "hi": "hi-IN", "ta": "ta-IN", "bn": "bn-IN",
-                     "te": "te-IN", "kn": "kn-IN", "ml": "ml-IN", "gu": "gu-IN"}
+                     "te": "te-IN", "kn": "kn-IN", "ml": "ml-IN", "gu": "gu-IN", "mr": "mr-IN",
+                     "pa": "pa-IN", "or": "or-IN"}
 
     def place_call(self, conv_id: str, by: str = "auto") -> dict:
         """Ring the customer in their chat (outbound call for customers who don't reply)."""
@@ -497,6 +498,15 @@ class Agent:
         c = self.store.get_conv(conv_id)
         self.store.add_msg(conv_id, "agent", text)
         self.store.update_conv(conv_id, last_agent_at=_now(), msgs_sent=(c["msgs_sent"] or 0) + 1)
+
+
+def _should_switch(old: str, new: str, text: str) -> bool:
+    """A one- or two-word reply ("हो", "ok") doesn't change the conversation's language
+    between languages that share a script (Hindi/Marathi) or Roman-script ones."""
+    if len(text.split()) > 2:
+        return True
+    same_family = {old, new} <= {"hi", "mr"} or {old, new} <= {"en", "hinglish", "ta"} and new != "ta"
+    return not same_family
 
 
 def _new_info(p: Parse) -> bool:

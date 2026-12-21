@@ -45,10 +45,12 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 | G2 Per-brand config | ✅ `config/brands.json`: tone (friendly / formal), allowed actions, languages, re-attempt window |
 | Bonus: pincode serviceability check | ✅ `GET /v1/pincodes/{pin}` before every address write |
 | Bonus: replies in Hindi / Tamil script | ✅ default |
-| NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; verified live |
+| NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; poller picks up NDRs that failed in the last 24 h (`POLL_SINCE_HOURS`), 25 per minute; both verified live |
 | CI | ✅ GitHub Actions: tests on SQLite and Postgres, eval gate on the 300 samples |
 | Bonus: outbound voice call | ✅ customers who don't reply get one reminder, then a voice call 15 min later (or when the desk clicks **Call customer**). The call rings inside their chat; the agent speaks in their language (browser TTS) and listens (speech recognition in en/hi/ta/bn/te/kn/ml/gu-IN), using the same agent, confirmation and idempotent write-back. Missed calls go to the desk. A PSTN call (Twilio) would reuse `answer_call` / `voice_turn`. |
-| More languages | ✅ Bengali, Telugu, Kannada, Malayalam, Gujarati: script detection, keywords, native digits, every reply. Translations should get a native-speaker review before a real rollout. |
+| Reach a person | ✅ **Talk to a person** button in every chat; asking for a person in any language, or reporting a problem the bot can't fix (courier never came, damaged or wrong item, rude courier, money deducted), goes straight to an urgent desk queue with a sound/notification and wait time; 3 misunderstood messages in a row also escalate |
+| Play customer (simulator) | ✅ console: pick a scenario (messy reschedule, wrong pincode, discount ask, never ordered, abusive, STOP, wants a person, silent) and a language (English, Hinglish, Hindi, Tamil); it plays the customer live through the real chat |
+| More languages | ✅ Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi (told apart from Hindi by common words), Punjabi, Odia: script detection, keywords, native digits, every reply. Translations should get a native-speaker review before a real rollout. |
 | 3D overview page | ✅ `/`: a night-time city where failed parcels get rescued, with live numbers from the console (three.js, bundled; static frame when the visitor prefers reduced motion) |
 | Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
 | Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback |
@@ -121,7 +123,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 - `POST /api/eval/conversations/{id}/messages` `{"text"}` → `{"messages": [{"text"}]}`, returned after any TMS write-back has finished
 
 ### Reply language
-The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam or Gujarati (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
+The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
 `pytest -q` runs 100+ tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
