@@ -137,7 +137,7 @@ class FakeTMS:
             s["timeline"].append({"at": at, "event": "RTO_CONFIRMED", "detail": body.get("reason")})
         elif kind == "opt-out":
             s["opted_out"] = True
-            s["timeline"].append({"at": at, "event": "OPTED_OUT", "detail": None})
+            s["timeline"].append({"at": at, "event": "CUSTOMER_OPTED_OUT", "detail": None})
         self.writes.append({"awb": awb, "kind": kind, **body})
         result = {k: s[k] for k in ("awb", "status", "next_attempt", "address", "payment_mode",
                                     "payment_link", "opted_out")}

@@ -24,6 +24,45 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
                      Ops console: live list · filters · chat + timeline · takeover · metrics
 ```
 
+**Live:** https://ndr-rescue-qh5k.onrender.com · console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
+
+## Test logins
+- **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops needs no login (no `OPS_TOKEN` is set on the demo deployment). Click **Start demo chat** to open a customer chat for a random pilot NDR on the built-in test TMS.
+- **Customer chat:** `/chat/<conversation_id>`, linked from the console.
+- **TMS:** any key from `POST /v1/sandbox/tenants` on the sandbox works with the eval hooks. The key `demo` uses the built-in flaky copy of the TMS instead.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| M1 Discovery note | ✅ `docs/discovery.md` |
+| M2 TMS client: retries + backoff, 30/min rate limit, `next_page` pagination, idempotent writes | ✅ tested against the real sandbox and a flaky fake |
+| M3 Agent: opening per reason, 4 languages understood, slot / address + pincode check + landmark / prepaid / RTO, confirm, 1 reminder, polite close | ✅ replies in English by default; `REPLY_LANGUAGE=auto` for the customer's language |
+| M4 Write-back to the TMS + per-shipment timeline | ✅ verified on the real sandbox: one TMS event per outcome |
+| M5 Ops console: live list, filters, chat + timeline, human takeover, metrics | ✅ |
+| M6 PII masking (prompts + logs), no refunds/discounts, STOP opt-out | ✅ |
+| G1 Eval harness + ₹ per rescue | ✅ 300/300, ₹0.55 per rescue |
+| G2 Per-brand config | ✅ `config/brands.json` (allowed actions, languages, re-attempt window) |
+| Bonus: pincode serviceability check | ✅ `GET /v1/pincodes/{pin}` before every address write |
+| Bonus: replies in Hindi / Tamil script | ✅ with `REPLY_LANGUAGE=auto` |
+| Bonus: outbound voice call | ❌ not built |
+| Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
+| Persistent database | ⚠️ SQLite on free hosting resets on redeploy |
+
+## Verified against the real TMS sandbox (21 Dec)
+Six fresh NDRs created with `POST /v1/sandbox/ndr`, played through the live eval hooks, then read back from the TMS:
+
+| Reason | Customer | TMS afterwards |
+|---|---|---|
+| Not reachable | "kal shaam ko aa jao" → "haan" | `REATTEMPT_SCHEDULED` 2026-12-22 evening |
+| Address issue | pincode 56003 (rejected) → 560038 → yes | `ADDRESS_UPDATED`, 560038, landmark SBI ATM |
+| COD not ready | Hindi: wants to pay online → yes | `PREPAID_PENDING`, payment link sent |
+| Refused | Tamil: never ordered → yes | `RTO_CONFIRMED` |
+| Future delivery | "day after tomorrow morning" → yes | `REATTEMPT_SCHEDULED` 2026-12-23 morning |
+| Not reachable | "STOP" → "hello?" | `CUSTOMER_OPTED_OUT`, no reply to "hello?" |
+
+Each shipment got exactly one write event in its TMS timeline.
+
 ## Results on the 300 sample conversations (`python -m eval.run_eval`)
 
 | | Normal TMS | Flaky TMS (15% 500s, 30% lost write responses) |
@@ -82,6 +121,12 @@ The agent understands English, Hinglish, Hindi and Tamil. By default it **replie
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
+
+### AI usage log
+- **Tools:** Claude (Anthropic) as a coding assistant, through the whole build.
+- **Used for:** drafting the TMS client, the agent state machine, the NLU keyword tables, reply templates, tests, the eval harness, the console UI and these docs; reading the TMS sandbox docs and probing its real responses; deploying to Render.
+- **Decided and checked by me:** the rules-first/LLM-fallback design, confirm-before-write, read-before-retry, English-only replies by default, scope cuts (no voice, web chat instead of WhatsApp), and the business rules from the brief.
+- **In the running product:** an LLM is optional (Gemini or an OpenAI-compatible API) and only classifies messages the rules miss, from PII-masked text. It never writes replies. With no key set, the product runs on rules alone (as on the 300 samples).
 
 ### Deploy
 `render.yaml` and `Dockerfile` are included (Render free tier, Railway or Fly all work). Set `EVAL_HOOKS=1`, and `TMS_API_KEY` to turn on the poller. On Render the app pings its own `/healthz` every 10 minutes so the free instance doesn't sleep before the tests (`KEEPALIVE=0` turns this off).
