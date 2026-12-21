@@ -66,7 +66,7 @@ def tms_for_key(key: str) -> DelliveryTMS:
 import json as _j
 _brands = _j.load(open(Path(__file__).parent.parent / "config" / "brands.json"))
 agent = Agent(store, tms_for_key, llm=make_llm(), brand_config=_brands,
-              reply_language=os.environ.get("REPLY_LANGUAGE", "en"),
+              reply_language=os.environ.get("REPLY_LANGUAGE", "auto"),
               ops_contact=os.environ.get("OPS_CONTACT", "Dellivery support, 1800-000-000"))
 app = FastAPI(title="Dellivery NDR Rescue")
 

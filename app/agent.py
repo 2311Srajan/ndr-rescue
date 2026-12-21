@@ -27,16 +27,19 @@ from .tms_client import DelliveryTMS, TMSError
 log = logging.getLogger("agent")
 IST = timezone(timedelta(hours=5, minutes=30))
 OPEN_STATES = {"awaiting_details", "awaiting_confirm"}
+SLOT_END_HOUR = {"morning": 12, "afternoon": 16, "evening": 20}
 
 
 class Agent:
     def __init__(self, store: Store, tms_for_key: Callable[[str], DelliveryTMS],
                  llm=None, ops_contact: str = "support@dellivery.example",
                  today: Callable[[], date] = lambda: datetime.now(IST).date(),
-                 brand_config: Optional[dict] = None, reply_language: str = "auto"):
+                 brand_config: Optional[dict] = None, reply_language: str = "auto",
+                 now: Callable[[], datetime] = lambda: datetime.now(IST)):
         """reply_language: "auto" replies in the customer's language; "en" always English."""
         self.store, self.tms_for_key, self.llm = store, tms_for_key, llm
         self.reply_language = reply_language
+        self.now = now
         self.ops_contact, self.today = ops_contact, today
         self.brand_config = brand_config or {}
 
@@ -122,6 +125,11 @@ class Agent:
                                    outcome={"action": "opt_out"}, resolved_at=_now())
             return [self._render("opt_out", conv)]
 
+        if conv["state"] == "resolved" and _new_info(p) and not p.has("abuse"):
+            # the customer changed their mind after booking: start a new outcome
+            self.store.update_conv(cid, state="awaiting_details", pending=conv["outcome"])
+            self.store.event(awb, cid, "reopened_by_customer")
+            conv = self.store.get_conv(cid)
         if conv["state"] not in OPEN_STATES:
             if conv["state"] in ("resolved", "closed", "handed_to_ops"):
                 return [self._render("closed", conv)]
@@ -193,6 +201,9 @@ class Agent:
             draft["day_offset"] = offset
         if slot:
             draft["slot"] = slot
+        if draft.get("day_offset") == 0 and slot and self.now().hour >= SLOT_END_HOUR[slot]:
+            self.store.update_conv(conv["id"], state="awaiting_details", pending=None)
+            return [self._render("bad_slot_passed", conv)]
         if "date" not in draft:
             self.store.update_conv(conv["id"], state="awaiting_details", pending=draft)
             return [self._render("ask_day", conv, slot=tpl.SLOT_NAMES[self._lang(conv)][slot])]

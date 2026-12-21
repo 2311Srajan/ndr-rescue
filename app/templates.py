@@ -118,6 +118,12 @@ T = {
         "hi": "माफ़ कीजिए, हम सिर्फ़ आज से 3 दिन तक दोबारा डिलीवरी कर सकते हैं। इनमें से कौन सा दिन?",
         "ta": "மன்னிக்கவும், இன்று முதல் 3 நாட்களுக்குள் மட்டுமே மீண்டும் டெலிவரி செய்ய முடியும். எந்த நாள்?",
     },
+    "bad_slot_passed": {
+        "en": "Sorry, that time slot is already over for today. Could you pick a later slot today, or another day (up to 3 days ahead)?",
+        "hinglish": "Maaf kijiye, aaj ka woh time nikal chuka hai. Aaj ka koi baad ka time ya koi aur din (3 din tak) batayein?",
+        "hi": "माफ़ कीजिए, आज का वह समय निकल चुका है। आज का कोई बाद का समय या कोई और दिन (3 दिन तक) बताइए?",
+        "ta": "மன்னிக்கவும், இன்றைய அந்த நேரம் முடிந்துவிட்டது. இன்று பிந்தைய நேரம் அல்லது வேறு நாள் (3 நாட்களுக்குள்) சொல்லுங்கள்?",
+    },
     "ask_address_missing": {
         "en": "Thanks. I still need {missing}. Could you send that?",
         "hinglish": "Shukriya. Abhi {missing} chahiye. Bhej denge?",

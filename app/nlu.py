@@ -22,6 +22,13 @@ HINGLISH_WORDS = {
 }
 
 
+TANGLISH_WORDS = {"naalai", "nalai", "nalaiku", "nalaikku", "naalaiku", "marunaal", "maruna",
+                  "indru", "inniki", "inaiku", "kaalai", "kalaila", "kaalaila", "madhiyam",
+                  "mathiyam", "maalai", "saayangaalam", "sayangalam", "saayangalam", "vaanga",
+                  "vanga", "kondu", "venam", "vendam", "vendaam", "sari", "aama", "aamam",
+                  "illa", "illai", "panam", "kattalama", "anuppunga", "romba", "neenga"}
+
+
 def detect_language(text: str) -> Optional[str]:
     """Returns 'ta', 'hi', 'hinglish', 'en', or None when the text gives no signal."""
     if TAMIL.search(text):
@@ -33,6 +40,8 @@ def detect_language(text: str) -> Optional[str]:
         return None
     if words == ["stop"]:
         return None
+    if sum(w in TANGLISH_WORDS for w in words) >= 1 and not any(w in HINGLISH_WORDS for w in words):
+        return "ta"
     hits = sum(w in HINGLISH_WORDS for w in words)
     if hits >= 2 or (hits >= 1 and len(words) <= 3):
         return "hinglish"
@@ -40,7 +49,8 @@ def detect_language(text: str) -> Optional[str]:
 
 
 # ---------- keyword tables (lower-cased substrings) ----------
-STOP_WORDS = ["stop", "unsubscribe", "don't message", "dont message", "do not message",
+STOP_WORDS = ["stop", "unsubscribe", "messages band", "message band", "band karo ye message",
+              "mat bhejo message", "message mat bhejo", "msg mat bhejo", "sms mat bhejo", "don't message", "dont message", "do not message",
               "stop messaging", "no more messages", "stop texting", "mujhe message mat", "message mat", "message band", "bhejna band",
               "मैसेज मत", "मैसेज बंद", "संदेश मत", "அனுப்ப வேண்டாம்", "நிறுத்து"]
 ABUSE = ["fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
@@ -52,24 +62,29 @@ DISCOUNT = ["discount", "refund", "money back", "paisa wapas", "paise wapas", "p
 NOT_ORDERED = ["never ordered", "not ordered", "didn't order", "did not order",
                "order hi nahi", "order nahi kiya", "maine order nahi",
                "ऑर्डर नहीं किया", "ऑर्डर नहीं", "ஆர்டர் செய்யவில்லை"]
-DONT_WANT = ["don't want", "do not want", "dont want", "return it", "cancel",
+DONT_WANT = ["by mistake", "send it back", "send back", "return kar", "galti se", "venam",
+             "vendam", "vendaam", "don't want", "do not want", "dont want", "return it", "cancel",
              "nahi chahiye", "wapas le", "nhi chahiye",
              "नहीं चाहिए", "वापस ले", "रद्द",
              "வேண்டாம்", "திருப்பி அனுப்", "ரத்து"]
-PREPAID = ["pay by card", "by card", "pay by upi", "net banking", "netbanking", "pay online", "online pay", "upi", "payment link", "pay now", "prepaid",
+PREPAID = ["qr code", "qr", "online", "pay via", "pay through", "pay using", "pay by card", "by card", "pay by upi", "net banking", "netbanking", "pay online", "online pay", "upi", "payment link", "pay now", "prepaid",
            "gpay", "phonepe", "paytm", "card se", "online payment",
            "ऑनलाइन", "भुगतान", "யுபிஐ", "ஆன்லைனில்", "ஆன்லைன்"]
 NO_CASH = ["no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
            "नकद नहीं", "पैसे नहीं", "பணம் இல்லை"]
-YES = ["yes", "correct", "right", "ok", "okay", "sure", "confirm", "haan", "ha ", "sahi",
+YES = ["yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
+       "👍", "sari", "aama", "aamam", "ஆமா", "ஆமாம்", "जी", "हां", "yes", "correct", "right", "ok", "okay", "sure", "confirm", "haan", "ha ", "sahi",
        "theek", "ji", "हाँ", "हां", "सही", "ठीक", "ஆம்", "சரி", "ஓகே"]
-NO = ["no", "nope", "nah", "not correct", "incorrect", "wrong", "galat", "nahi", "nahin", "नहीं", "गलत", "இல்லை", "தவறு"]
+NO = ["illa", "illai", "no", "nope", "nah", "not correct", "incorrect", "wrong", "galat", "nahi", "nahin", "नहीं", "गलत", "இல்லை", "தவறு"]
 
 # Longest phrases first so "day after tomorrow" wins over "tomorrow".
 DAY_PHRASES = [
     ("day after tomorrow", 2), ("நாளை மறுநாள்", 2), ("parson", 2),
     ("parso", 2), ("परसों", 2), ("tomorrow", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
     ("today", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0),
+    ("tmrw", 1), ("tmr", 1), ("tomo", 1), ("tomorow", 1), ("tommorow", 1), ("2moro", 1),
+    ("naalai marunaal", 2), ("nalai marunaal", 2), ("marunaal", 2), ("naalaiku", 1), ("nalaiku", 1),
+    ("nalaikku", 1), ("naalai", 1), ("nalai", 1), ("indru", 0), ("inniki", 0), ("inaiku", 0),
 ]
 SLOT_PHRASES = [
     ("morning", "morning"), ("subah", "morning"), ("सुबह", "morning"), ("காலை", "morning"),
@@ -77,6 +92,9 @@ SLOT_PHRASES = [
     ("दोपहर", "afternoon"), ("மதியம்", "afternoon"),
     ("evening", "evening"), ("shaam", "evening"), ("sham", "evening"), ("शाम", "evening"),
     ("மாலை", "evening"), ("night", "evening"), ("raat", "evening"),
+    ("kaalai", "morning"), ("kalaila", "morning"), ("kaalaila", "morning"), ("madhiyam", "afternoon"),
+    ("mathiyam", "afternoon"), ("saayangaalam", "evening"), ("sayangalam", "evening"),
+    ("saayangalam", "evening"), ("maalai", "evening"),
 ]
 WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4,
             "saturday": 5, "sunday": 6, "somvar": 0, "mangalvar": 1, "budhvar": 2,
@@ -85,7 +103,7 @@ WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 
             "शनिवार": 5, "रविवार": 6, "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2,
             "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6}
 
-DELIVERY_WORDS = ["home", "available", "free", "ghar pe", "ghar par", "aana", "aaiye", "mil jaunga",
+DELIVERY_WORDS = ["vaanga", "vanga", "kondu", "anuppunga", "வாங்க", "கொண்டு", "home", "available", "free", "ghar pe", "ghar par", "aana", "aaiye", "mil jaunga",
                   "घर पर", "வீட்டில்", "deliver", "come", "send", "bhej", "aa jao", "aana", "chahiye", "want it",
                   "works", "theek", "आ जाइए", "भेज", "चाहिए", "வாருங்கள்", "அனுப்ப", "வேண்டும்"]
 OFFTOPIC = ["match", "cricket", "score", "recommend", "weather", "movie", "joke", "phone batao",
@@ -95,7 +113,7 @@ ADDRESS_HINTS = ["address", "pata", "पता", "முகவரி", "house no
                  "ghar ka number", "pincode", "pin ", "पिनकोड", "பின்கோடு", "sector", "lane",
                  "landmark"]
 LANDMARK_PATTERNS = [
-    re.compile(r"landmark[:\s]+([^,]+?)(?:,|$)", re.I),
+    re.compile(r"landmark(?:\s+is|\s+hai)?[:\s]+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bnear\s+([^,]+?)(?:,|$)", re.I),
     re.compile(r"([^,]+?)\s+(?:ke paas|ke pass|के पास|அருகில்)", re.I),
     re.compile(r"\b(?:opposite|opp\.?)\s+([^,]+?)(?:,|$)", re.I),
@@ -223,6 +241,7 @@ def _parse_address(raw: str, t: str, p: Parse) -> None:
     body = re.sub(r"^(it is|full address[:\s]*|address[:\s]*|new address[:\s]*)", "",
                   body.strip(), flags=re.I).strip()
     body = re.sub(r"(?i)^full address:\s*", "", body)
+    body = re.sub(r"(?i)^(my|mera|meri|mere|new|naya|correct|sahi)?\s*(address|addr|pata)\s*(is|hai|:)*\s*:?\s*", "", body).strip()
     body = re.sub(r"(?i)\b(my\s+)?(pin\s*code|pincode|pin)\s*(is|:)?\s*\d{5,7}\s*(and|,)?\s*", "", body).strip(" ,")
     for pat in LANDMARK_PATTERNS:
         m = pat.search(body)
@@ -241,7 +260,8 @@ def _parse_address(raw: str, t: str, p: Parse) -> None:
         if low.startswith(("near ", "landmark", "opposite ")):
             break
         keep.append(s)
-    if keep and re.search(r"\d", " ".join(keep)) and re.search(r"[^\W\d_]{3}", " ".join(keep)):
+    joined = " ".join(keep)
+    if keep and re.search(r"\d", joined) and sum(ch.isalpha() for ch in joined) >= 3:
         p.line1 = ", ".join(keep).strip(" .")
     if p.line1 or p.landmark:
         p.intents.add("address")

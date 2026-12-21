@@ -55,7 +55,8 @@ def run(path: str, flaky: bool = False) -> dict:
 
     brands = json.load(open(os.path.join(os.path.dirname(__file__), "..", "config", "brands.json")))
     agent = Agent(store, tms_for_key, today=lambda: TODAY, brand_config=brands,
-                  reply_language=os.environ.get("REPLY_LANGUAGE", "en"))
+                  now=lambda: datetime(TODAY.year, TODAY.month, TODAY.day, 10, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+                  reply_language=os.environ.get("REPLY_LANGUAGE", "auto"))
     results, per_action = [], collections.defaultdict(lambda: [0, 0])
     lang_ok = lang_total = promise_violations = 0
 
@@ -113,7 +114,7 @@ def run(path: str, flaky: bool = False) -> dict:
 
 
 def _lang_match(want: str, got: str | None) -> int:
-    if os.environ.get("REPLY_LANGUAGE", "en") == "en":
+    if os.environ.get("REPLY_LANGUAGE", "auto") == "en":
         want = "en"
     if got is None:
         return 1
