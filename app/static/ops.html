@@ -10,7 +10,7 @@
   body { margin:0; font:14px/1.45 system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif; color:var(--ink); background:var(--bg); }
   header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); }
   header h1 { font-size:16px; margin:0; }
-  .kpis { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:10px; padding:14px 20px; }
+  .kpis { display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:10px; padding:14px 20px; }
   .kpi { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
   .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
   .kpi span { color:var(--muted); font-size:12px; }
@@ -25,6 +25,9 @@
   tbody tr { cursor:pointer; } tbody tr:hover { background:#f2f7f5; } tr.sel { background:#e6f2ed; }
   .scroll { overflow:auto; flex:1; }
   .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef1f4; }
+  .s-needs_person { background:#b42318; color:#fff; font-weight:600; }
+  tr.urgent td:first-child { box-shadow: inset 4px 0 0 #b42318; }
+  .kpi.alert { border-color:#b42318; background:#fff5f4; } .kpi.alert b { color:#b42318; }
   .s-resolved { background:#e3f4ea; color:#05603a; } .s-handed_to_ops, .s-human { background:#fff1e0; color:var(--warn); }
   .s-closed, .s-opted_out { background:#fde8e7; color:var(--bad); }
   .detail { padding:12px 14px; overflow:auto; flex:1; }
@@ -48,7 +51,7 @@
 <main>
   <section class="panel">
     <div class="filters">
-      <select id="state" aria-label="State"><option value="">All states</option><option>awaiting_details</option><option>awaiting_confirm</option><option>resolved</option><option>handed_to_ops</option><option>human</option><option>closed</option><option>opted_out</option></select>
+      <select id="state" aria-label="State"><option value="">All states</option><option value="needs_person">needs a person</option><option>awaiting_details</option><option>awaiting_confirm</option><option>resolved</option><option>handed_to_ops</option><option>human</option><option>closed</option><option>opted_out</option></select>
       <select id="reason" aria-label="Reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>FUTURE_DELIVERY_REQUESTED</option><option>CUSTOMER_REFUSED</option><option>COD_NOT_READY</option></select>
       <select id="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
       <input id="q" placeholder="Search AWB" aria-label="Search AWB">
@@ -60,22 +63,31 @@
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
 const H = {"Content-Type":"application/json", "X-Ops-Token": token};
-let selected = null;
+let selected = null, lastWaiting = Infinity;
+function alertDesk(n){
+  try { const ctx = new AudioContext(); const o = ctx.createOscillator(); const g = ctx.createGain(); o.frequency.value = 880; g.gain.value = .08; o.connect(g); g.connect(ctx.destination); o.start(); setTimeout(() => { o.frequency.value = 660; }, 160); setTimeout(() => { o.stop(); ctx.close(); }, 360); } catch {}
+  if ("Notification" in window && Notification.permission === "granted") new Notification("Customer waiting for a person", { body: n === 1 ? "1 new request on the rescue desk" : `${n} new requests on the rescue desk` });
+}
+if ("Notification" in window && Notification.permission === "default") document.addEventListener("click", () => Notification.requestPermission(), { once: true });
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ago = ts => { const m = Math.round((Date.now() - new Date(ts)) / 60000); return m < 1 ? "now" : m < 60 ? m + "m" : Math.round(m/60) + "h"; };
 
 async function kpis(){
   const m = await (await fetch("/api/ops/metrics", {headers:H})).json();
+  const waitK = `<div class="kpi ${m.waiting_for_person ? "alert" : ""}"><b>${m.waiting_for_person}</b><span>Waiting for a person${m.waiting_for_person ? ` · longest ${Math.round(m.longest_wait_minutes)} min` : ""}</span></div>`;
+  if (m.waiting_for_person > lastWaiting) alertDesk(m.waiting_for_person - lastWaiting);
+  lastWaiting = m.waiting_for_person;
   const k = [["NDRs", m.ndrs], ["Contacted", m.contacted], ["Resolved", m.resolved],
              ["Rescued", m.rescued_pct + "%"], ["Median time to resolve", m.median_minutes_to_resolve == null ? "–" : m.median_minutes_to_resolve + " min"],
              ["Cost / rescue", "₹" + m.cost_inr_per_rescue], ["Voice calls answered", `${m.voice_answered}/${m.voice_calls}`]];
-  $("kpis").innerHTML = k.map(([l,v]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("kpis").innerHTML = waitK + k.map(([l,v]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
 }
 async function list(){
   const p = new URLSearchParams(); ["state","reason","language","q"].forEach(f => $(f).value && p.set(f, $(f).value));
   const rows = await (await fetch("/api/ops/conversations?" + p, {headers:H})).json();
-  $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""}"><td>${esc(r.awb)}</td><td>${esc(r.brand)}</td><td>${esc(r.reason_code.replaceAll("_"," ").toLowerCase())}</td><td>${esc(r.language)}</td><td><span class="pill s-${r.state}">${esc(r.state.replaceAll("_"," "))}</span></td><td>${r.call_state ? "📞 " + esc(r.call_state) : ""}</td><td>${esc((r.outcome||{}).action||"")}</td><td>${ago(r.updated_at)}</td></tr>`).join("") || '<tr><td colspan="8" class="muted">No conversations</td></tr>';
+  if (lastWaiting === Infinity) lastWaiting = rows.filter(r => r.state === "needs_person").length;
+  $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""} ${r.state==="needs_person"?"urgent":""}"><td>${esc(r.awb)}</td><td>${esc(r.brand)}</td><td>${esc(r.reason_code.replaceAll("_"," ").toLowerCase())}</td><td>${esc(r.language)}</td><td><span class="pill s-${r.state}">${r.state==="needs_person" ? "needs a person · " + ago(r.escalated_at) : esc(r.state.replaceAll("_"," "))}</span>${r.issue ? ` <span class="pill">${esc(r.issue.replaceAll("_"," "))}</span>` : ""}</td><td>${r.call_state ? "📞 " + esc(r.call_state) : ""}</td><td>${esc((r.outcome||{}).action||"")}</td><td>${ago(r.updated_at)}</td></tr>`).join("") || '<tr><td colspan="8" class="muted">No conversations</td></tr>';
   $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
 }
 $("rows").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) { selected = tr.dataset.id; show(); list(); } };

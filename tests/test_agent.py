@@ -212,3 +212,70 @@ def test_declined_call_and_no_calls_after_stop(env):
     agent.receive(cid2, "STOP")
     with pytest.raises(PermissionError):
         agent.place_call(cid2)
+
+
+@pytest.mark.parametrize("msg,issue", [
+    ("I want to talk to a person", None),
+    ("kisi insaan se baat karao", None),
+    ("மனிதரிடம் பேச வேண்டும்", None),
+    ("কারও সাথে কথা বলতে চাই", None),
+    ("nobody came, I was home all day", "fake_attempt"),
+    ("मेरा सामान टूटा हुआ है", "damaged"),
+    ("the delivery boy was very rude", "courier_behaviour"),
+    ("paise kat gaye do baar", "payment_issue"),
+])
+def test_customer_reaches_a_person(env, msg, issue):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, msg)
+    c = agent.store.get_conv(cid)
+    assert c["state"] == "needs_person" and c["issue"] == issue and not fake.writes
+    assert out and "desk" in out[0].lower() or "डेस्क" in out[0] or "உதவி மைய" in out[0] or "ডেস্ক" in out[0]
+    # while waiting, the bot doesn't try to fix things itself and doesn't spam
+    assert len(talk(agent, cid, "hello?")) == 1 and talk(agent, cid, "hello??") == []
+    # the desk takes over and replies
+    agent.takeover(cid, "fatima")
+    agent.human_send(cid, "fatima", "Hi, I'm Fatima from Dellivery. Let me check this for you.")
+    assert agent.store.get_conv(cid)["state"] == "human"
+
+
+def test_talk_to_person_button(env):
+    agent, fake = env([ndr(lang="ta")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = agent.customer_escalate(cid)["messages"]
+    assert any("\u0B80" <= ch <= "\u0BFF" for ch in out[0]["text"])
+    assert agent.store.get_conv(cid)["state"] == "needs_person"
+    kinds = [e["kind"] for e in agent.store.timeline("A1")]
+    assert "escalated_to_desk" in kinds
+
+
+def test_fix_plus_complaint_does_the_fix_and_flags_it(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "nobody came yesterday! deliver tomorrow evening", "yes")
+    c = agent.store.get_conv(cid)
+    assert c["state"] == "resolved" and c["issue"] == "fake_attempt"
+    assert fake.shipments["A1"]["next_attempt"]["slot"] == "evening"
+
+
+def test_three_misunderstood_messages_reach_a_person(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "who won the match", "what's the weather")
+    assert agent.store.get_conv(cid)["state"] == "awaiting_details"
+    talk(agent, cid, "tell me a joke")
+    assert agent.store.get_conv(cid)["state"] == "needs_person"
+
+
+def test_understood_message_resets_the_counter(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "who won the match", "what's the weather", "tomorrow", "joke please", "cricket score?")
+    assert agent.store.get_conv(cid)["state"] != "needs_person"
+
+
+def test_complaint_after_booking_reaches_a_person(env):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "tomorrow morning", "yes", "I want to talk to customer care")
+    assert agent.store.get_conv(cid)["state"] == "needs_person"

@@ -134,6 +134,15 @@ def chat_send(conv_id: str, body: MsgBody):
         raise HTTPException(404)
 
 
+@app.post("/api/chat/{conv_id}/escalate")
+def chat_escalate(conv_id: str):
+    """'Talk to a person' button in the customer chat."""
+    try:
+        return agent.customer_escalate(conv_id)
+    except KeyError:
+        raise HTTPException(404)
+
+
 # ------------------------------------------------------------------ voice call
 class VoiceBody(BaseModel):
     text: Optional[str] = None
@@ -195,8 +204,10 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
              brand: Optional[str] = None, language: Optional[str] = None,
              q: Optional[str] = None):
     rows = store.list_convs(state, reason, brand, language, q)
+    rows.sort(key=lambda r: (r["state"] != "needs_person", ))  # people waiting for a person first
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
-            "created_at", "human_takeover", "phone_masked", "customer_name", "call_state")
+            "created_at", "human_takeover", "phone_masked", "customer_name", "call_state",
+            "escalated_at", "issue")
     return [{k: r[k] for k in keep} for r in rows]
 
 
@@ -258,6 +269,10 @@ def metrics(convs: list[dict]) -> dict:
                if (c["outcome"] or {}).get("action") in ("reattempt", "address_update", "prepaid")]
     ttr = [(datetime.fromisoformat(c["resolved_at"]) - datetime.fromisoformat(c["created_at"])).total_seconds() / 60
            for c in resolved if c["resolved_at"]]
+    now = datetime.now(timezone.utc)
+    waiting = [c for c in convs if c["state"] == "needs_person"]
+    waits = [(now - datetime.fromisoformat(c["escalated_at"])).total_seconds() / 60
+             for c in waiting if c.get("escalated_at")]
     by_state: dict[str, int] = {}
     for c in convs:
         by_state[c["state"]] = by_state.get(c["state"], 0) + 1
@@ -270,6 +285,8 @@ def metrics(convs: list[dict]) -> dict:
         "rto_confirmed": sum(1 for c in resolved if (c["outcome"] or {}).get("action") == "rto"),
         "median_minutes_to_resolve": round(statistics.median(ttr), 1) if ttr else None,
         "by_state": by_state,
+        "waiting_for_person": len(waiting),
+        "longest_wait_minutes": round(max(waits), 1) if waits else 0,
         "voice_calls": sum(1 for c in convs if c.get("call_state")),
         "voice_answered": sum(1 for c in convs if c.get("call_state") in ("active", "ended")),
         "cost_inr_total": round(cost, 2),

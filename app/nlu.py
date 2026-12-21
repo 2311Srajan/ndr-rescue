@@ -120,6 +120,38 @@ WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 
             "शनिवार": 5, "रविवार": 6, "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2,
             "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5, "ஞாயிறு": 6}
 
+# Customer wants a person (any language).
+HUMAN = ["talk to a person", "talk to someone", "talk to a human", "real person", "human", "agent",
+         "customer care", "customer support", "support team", "call me", "manager", "executive",
+         "kisi se baat", "insaan se baat", "insan se baat", "customer care se baat", "call karo",
+         "किसी से बात", "इंसान से बात", "कस्टमर केयर", "मुझे कॉल", "மனிதரிடம்", "யாரிடமாவது பேச",
+         "வாடிக்கையாளர் சேவை", "என்னை அழையுங்கள்", "কারও সাথে কথা", "মানুষের সাথে", "কাস্টমার কেয়ার",
+         "ఎవరితోనైనా మాట్లాడ", "మనిషితో", "కస్టమర్ కేర్", "ಯಾರಾದರೂ ಜೊತೆ ಮಾತನಾಡ", "ಮನುಷ್ಯರ ಜೊತೆ",
+         "ಕಸ್ಟಮರ್ ಕೇರ್", "ആരോടെങ്കിലും സംസാരി", "മനുഷ്യനോട്", "കസ്റ്റമർ കെയർ", "કોઈની સાથે વાત",
+         "માણસ સાથે", "કસ્ટમર કેર"]
+# Problems outside the four fixes the bot can make: these go to the desk.
+ISSUES = {
+    "fake_attempt": ["nobody came", "no one came", "never came", "didn't come", "did not come",
+                     "i was home", "i was at home", "koi nahi aaya", "koi aaya hi nahi", "ghar pe hi tha",
+                     "ghar par hi tha", "कोई नहीं आया", "कोई आया ही नहीं", "घर पर ही था", "யாரும் வரவில்லை",
+                     "நான் வீட்டில் தான் இருந்தேன்", "কেউ আসেনি", "ఎవరూ రాలేదు", "ಯಾರೂ ಬರಲಿಲ್ಲ",
+                     "ആരും വന്നില്ല", "કોઈ આવ્યું નહીં", "કોઈ આવ્યું નથી"],
+    "damaged": ["damaged", "broken", "torn", "leaking", "toota", "tuta hua", "टूटा", "खराब", "உடைந்த",
+                "சேதமடைந்த", "ভাঙা", "পగిలిన", "పగిలిన", "ಒಡೆದ", "പൊട്ടിയ", "તૂટેલ"],
+    "wrong_item": ["wrong item", "wrong product", "wrong order", "galat item", "galat saman", "गलत सामान",
+                   "गलत प्रोडक्ट", "தவறான பொருள்", "ভুল জিনিস", "తప్పు వస్తువు", "ತಪ್ಪು ವಸ್ತು",
+                   "തെറ്റായ സാധനം", "ખોટી વસ્તુ"],
+    "missing": ["not received", "never received", "missing", "lost my", "where is my order", "nahi mila",
+                "kahan hai mera", "नहीं मिला", "कहाँ है मेरा", "கிடைக்கவில்லை", "পাইনি", "అందలేదు",
+                "ಸಿಕ್ಕಿಲ್ಲ", "കിട്ടിയില്ല", "મળ્યું નથી"],
+    "courier_behaviour": ["rude", "misbehave", "misbehaved", "abusive delivery", "badtameez", "badtameezi",
+                          "बदतमीज", "बदतमीज़ी", "தகாத", "অভদ্র", "దురుసు", "ಅಸಭ್ಯ", "മോശമായി പെരുമാറി", "ઉદ્ધત"],
+    "payment_issue": ["deducted", "debited", "charged twice", "double charged", "paise kat", "paisa kat",
+                      "पैसे कट", "பணம் கழிக்கப்பட்டது", "টাকা কেটে", "డబ్బు కట్", "ಹಣ ಕಡಿತ", "പണം പോയി", "પૈસા કપાયા"],
+    "complaint": ["complaint", "complain", "shikayat", "शिकायत", "புகார்", "অভিযোগ", "ఫిర్యాదు", "ದೂರು",
+                  "പരാതി", "ફરિયાદ"],
+}
+
 DELIVERY_WORDS = ["আসুন", "পাঠান", "দিন", "চাই", "দেবেন", "రండి", "తీసుకురండి", "పంపండి", "కావాలి", "ಬನ್ನಿ", "ತನ್ನಿ", "ಕಳುಹಿಸಿ", "ಬೇಕು", "വരൂ", "കൊണ്ടുവരൂ", "അയയ്ക്കൂ", "വേണം", "આવજો", "આવો", "મોકલો", "જોઈએ", "vaanga", "vanga", "kondu", "anuppunga", "வாங்க", "கொண்டு", "home", "available", "free", "ghar pe", "ghar par", "aana", "aaiye", "mil jaunga",
                   "घर पर", "வீட்டில்", "deliver", "come", "send", "bhej", "aa jao", "aana", "chahiye", "want it",
                   "works", "theek", "आ जाइए", "भेज", "चाहिए", "வாருங்கள்", "அனுப்ப", "வேண்டும்"]
@@ -144,6 +176,7 @@ class Parse:
     language: Optional[str] = None
     intents: set = field(default_factory=set)   # stop, abuse, discount, not_ordered,
     # dont_want, prepaid, no_cash, yes, no, reschedule, address, offtopic
+    issue: Optional[str] = None
     day_offset: Optional[int] = None
     weekday: Optional[int] = None
     slot: Optional[str] = None
@@ -200,6 +233,13 @@ def parse(text: str) -> Parse:
         p.intents.add("prepaid")
     if _contains(t, NO_CASH):
         p.intents.add("no_cash")
+    if _contains(t, HUMAN):
+        p.intents.add("human")
+    for cat, words in ISSUES.items():
+        if _contains(t, words):
+            p.intents.add("issue")
+            p.issue = cat
+            break
 
     for phrase, off in DAY_PHRASES:
         if phrase.lower() in t if not phrase.isascii() else re.search(
@@ -220,8 +260,9 @@ def parse(text: str) -> Parse:
     if p.day_offset is None and _contains(t, ["next week", "agle hafte", "अगले हफ्ते", "அடுத்த வாரம்"]):
         p.day_offset = 7
     offtopic = _contains(t, OFFTOPIC)
+    short_answer = len(re.findall(r"\w+", t)) <= 3
     if p.slot or p.weekday is not None or p.day_offset == 7 or (
-            p.day_offset is not None and _contains(t, DELIVERY_WORDS) and not offtopic):
+            p.day_offset is not None and (_contains(t, DELIVERY_WORDS) or short_answer) and not offtopic):
         p.intents.add("reschedule")
     if offtopic and "reschedule" not in p.intents:
         p.intents.add("offtopic")

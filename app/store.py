@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   human_takeover INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT,
   last_agent_at TEXT, last_customer_at TEXT, reminder_sent_at TEXT, resolved_at TEXT,
   llm_calls INTEGER DEFAULT 0, llm_cost_inr REAL DEFAULT 0, msgs_sent INTEGER DEFAULT 0,
-  call_state TEXT, call_at TEXT
+  call_state TEXT, call_at TEXT, misses INTEGER DEFAULT 0, escalated_at TEXT, issue TEXT
 );
 CREATE INDEX IF NOT EXISTS conv_awb ON conversations(awb);
 CREATE TABLE IF NOT EXISTS messages (
@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 """
 
 
-NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT")
+NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT", "misses INTEGER DEFAULT 0",
+               "escalated_at TEXT", "issue TEXT")
 
 
 def now_iso() -> str:

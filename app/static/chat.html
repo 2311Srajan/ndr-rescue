@@ -50,13 +50,16 @@
   #typeRow input { background:#ffffffee; }
   #typeRow button { background:#fff2; color:#fff; border-radius:20px; padding:0 14px; }
   .timer { font-variant-numeric: tabular-nums; opacity:.8; }
+  .person { margin-left:auto; background:#ffffff26; color:#fff; border-radius:16px; padding:6px 12px; font-size:13px; font-weight:600; }
+  .person:hover { background:#ffffff40; }
+  .person[hidden] { display:none; }
   .call-pill { display:none; background:#ffffff26; border-radius:12px; padding:2px 8px; font-size:12px; margin-left:auto; }
   @media (prefers-reduced-motion: reduce) { .ring::before, .ring::after, .round.green { animation:none } }
 </style>
 </head>
 <body>
 <div class="app">
-  <header><div class="avatar">D</div><div><b id="title">Dellivery</b><small>Delivery assistant</small></div><span class="call-pill" id="pill">📞 Call ended</span></header>
+  <header><div class="avatar">D</div><div><b id="title">Dellivery</b><small>Delivery assistant</small></div><span class="call-pill" id="pill">📞 Call ended</span><button id="person" class="person" title="Get a person from the Dellivery desk">Talk to a person</button></header>
   <div id="log" aria-live="polite"></div>
   <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message" aria-label="Message"><button class="send" id="b" aria-label="Send">➤</button></form>
 
@@ -97,6 +100,7 @@ async function refresh(){
   $("title").textContent = "Dellivery · " + data.brand; $("brandName").textContent = "Dellivery · " + data.brand;
   data.messages.slice(shown).forEach(add); shown = data.messages.length;
   if (data.state === "opted_out") { t.disabled = b.disabled = true; t.placeholder = "You have unsubscribed"; }
+  $("person").hidden = ["opted_out", "needs_person", "human"].includes(data.state);
   if (data.call_state === "ringing" && callUI === "none") incoming();
   if (["ended","declined","missed"].includes(data.call_state)) { $("pill").style.display = "inline-block"; $("pill").textContent = "📞 Call " + data.call_state; }
 }
@@ -105,6 +109,11 @@ $("f").onsubmit = async e => {
   t.value = ""; b.disabled = true;
   await fetch("/api/chat/" + id + "/messages", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
   b.disabled = false; refresh();
+};
+
+$("person").onclick = async () => {
+  $("person").hidden = true;
+  await fetch("/api/chat/" + id + "/escalate", {method:"POST"}); refresh();
 };
 
 // ---------------- voice call ----------------

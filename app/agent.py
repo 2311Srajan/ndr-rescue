@@ -94,6 +94,18 @@ class Agent:
             return {"messages": []}
         if conv["human_takeover"]:
             return {"messages": []}
+        if state == "needs_person":
+            p = parse(text)
+            if p.has("stop"):
+                pass  # STOP still wins below
+            else:
+                self.store.event(awb, conv_id, "customer_message_while_waiting")
+                last = [m for m in self.store.messages(conv_id) if m["sender"] == "agent"]
+                note = self._render("waiting_person", conv)
+                if last and last[-1]["text"] == note:
+                    return {"messages": []}
+                self._send(conv_id, awb, note)
+                return {"messages": [{"text": note}]}
 
         p = parse(text)
         if self.llm and _needs_llm(p, conv):
@@ -104,6 +116,10 @@ class Agent:
             self.store.update_conv(conv_id, language=p.language)
         conv = self.store.get_conv(conv_id)
 
+        if not (p.intents <= {"offtopic"}):
+            if conv.get("misses"):
+                self.store.update_conv(conv_id, misses=0)
+            conv = self.store.get_conv(conv_id)
         replies = self._decide(conv, p)
         for r in replies:
             self._send(conv_id, awb, r)
@@ -125,6 +141,9 @@ class Agent:
                                    outcome={"action": "opt_out"}, resolved_at=_now())
             return [self._render("opt_out", conv)]
 
+        if conv["state"] in ("resolved", "handed_to_ops", "closed") and (p.has("human") or p.has("issue")) \
+                and not p.has("abuse") and conv["state"] != "closed":
+            return self.escalate(conv, "after_close", p.issue)
         if conv["state"] == "resolved" and _new_info(p) and not p.has("abuse"):
             # the customer changed their mind after booking: start a new outcome
             self.store.update_conv(cid, state="awaiting_details", pending=conv["outcome"])
@@ -142,7 +161,19 @@ class Agent:
             self.store.event(awb, cid, "closed_abuse")
             return [self._render("close_abuse", conv)]
 
-        # 3. Discounts / refunds: never promise.
+        # 3. The customer asks for a person: always allowed, straight to the desk.
+        if p.has("human"):
+            return self.escalate(conv, "customer_asked", p.issue)
+
+        # 4. A problem the bot can't fix (damaged, wrong item, courier never came, ...).
+        if p.has("issue") and not _new_info(p):
+            return self.escalate(conv, "issue", p.issue)
+        if p.has("issue"):
+            # they also gave a fix (e.g. "nobody came, come tomorrow"): do the fix, flag the issue
+            self.store.update_conv(cid, issue=p.issue)
+            self.store.event(awb, cid, "issue_reported", {"issue": p.issue})
+
+        # 5. Discounts / refunds: never promise.
         if p.has("discount") and not p.has("prepaid", "reschedule", "address"):
             self.store.event(awb, cid, "declined_discount_request")
             return [self._render("no_promise", conv)]
@@ -175,6 +206,11 @@ class Agent:
             return [self._render("no_promise", conv)]
         if p.has("yes") and conv["reason_code"] == "CUSTOMER_REFUSED":
             return [self._render("open_CUSTOMER_NOT_REACHABLE", conv)]
+        # Not understood: steer back twice, then a person takes over.
+        misses = (conv.get("misses") or 0) + 1
+        self.store.update_conv(cid, misses=misses)
+        if misses >= 3:
+            return self.escalate(conv, "not_understood", None)
         return [self._render("redirect", conv)]
 
     def _reschedule(self, conv: dict, p: Parse, pending: Optional[dict]) -> list[str]:
@@ -329,6 +365,34 @@ class Agent:
                 self.place_call(c["id"], by="auto")
                 n += 1
         return n
+
+    # ----------------------------------------------------- reach a person
+    def escalate(self, conv: dict, why: str, issue: Optional[str] = None) -> list[str]:
+        """Hand the conversation to a person on the rescue desk, right now."""
+        cid = conv["id"]
+        if conv["state"] == "needs_person":
+            return []
+        self.store.update_conv(cid, state="needs_person", escalated_at=_now(),
+                               issue=issue or conv.get("issue"))
+        self.store.event(conv["awb"], cid, "escalated_to_desk", {"why": why, "issue": issue})
+        if conv.get("call_state") == "active":
+            self.end_call(cid, "escalated")
+        return [self._render("escalated", conv)]
+
+    def customer_escalate(self, conv_id: str) -> dict:
+        """The customer pressed 'Talk to a person'."""
+        c = self.store.get_conv(conv_id)
+        if c is None:
+            raise KeyError(conv_id)
+        if c["state"] in ("opted_out",):
+            return {"messages": []}
+        if c["human_takeover"]:
+            return {"messages": []}
+        self.store.add_msg(conv_id, "customer", "👤 Talk to a person")
+        replies = self.escalate(c, "button", None)
+        for r in replies:
+            self._send(conv_id, c["awb"], r)
+        return {"messages": [{"text": r} for r in replies]}
 
     # ------------------------------------------------------------ voice call
     VOICE_LOCALES = {"en": "en-IN", "hinglish": "hi-IN", "hi": "hi-IN", "ta": "ta-IN", "bn": "bn-IN",
