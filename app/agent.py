@@ -318,7 +318,11 @@ class Agent:
         self.store.event(conv["awb"], conv["id"], "tms_write_attempt",
                          {"action": call[0], "payload": call[1]})
         try:
-            res = tms.apply(conv["awb"], *call)
+            # one key per decision: retries of this write share it, a later change of mind
+            # (even back to an earlier slot) gets a new one
+            done_before = sum(1 for e in self.store.timeline(conv["awb"])
+                              if e["kind"] == "tms_write_ok" and e["conv_id"] == conv["id"])
+            res = tms.apply(conv["awb"], *call, scope=f"{conv['id']}:{done_before}")
         except TMSError as e:
             self.store.event(conv["awb"], conv["id"], "tms_write_failed",
                              {"error": str(e), "status": e.status, "body": e.body})
@@ -342,11 +346,23 @@ class Agent:
 
     # -------------------------------------------------------------- reminders
     def tick(self, reminder_after: timedelta, handoff_after: timedelta,
-             now: Optional[datetime] = None, call_after: Optional[timedelta] = None) -> int:
-        """Silent customers: one reminder, then (optionally) one voice call, then the ops desk."""
+             now: Optional[datetime] = None, call_after: Optional[timedelta] = None,
+             desk_sla: Optional[timedelta] = timedelta(minutes=15)) -> int:
+        """Silent customers: one reminder, then (optionally) one voice call, then the ops desk.
+        Customers waiting for a person: one apology + support line if the desk misses its SLA."""
         now = now or datetime.now(timezone.utc)
         n = 0
         for c in self.store.list_convs(limit=10_000):
+            if desk_sla is not None and c["state"] == "needs_person" and c.get("escalated_at") \
+                    and now - _ts(c["escalated_at"]) >= desk_sla:
+                kinds = [e["kind"] for e in self.store.timeline(c["awb"]) if e["conv_id"] == c["id"]]
+                if "desk_sla_missed" not in kinds:
+                    msg = self._render("desk_delay", c)
+                    self._send(c["id"], c["awb"], msg)
+                    self.store.event(c["awb"], c["id"], "desk_sla_missed",
+                                     {"waited_min": round((now - _ts(c["escalated_at"])).total_seconds() / 60)})
+                    n += 1
+                continue
             if c["state"] not in OPEN_STATES or c["human_takeover"]:
                 continue
             last = _ts(c["last_agent_at"]) or _ts(c["created_at"])

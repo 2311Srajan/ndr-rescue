@@ -155,7 +155,7 @@
 // live numbers + demo chat
 async function metrics(){
   try {
-    const m = await (await fetch("/api/ops/metrics")).json();
+    const m = await (await fetch("/api/public/metrics")).json();
     document.getElementById("m-ndrs").textContent = m.ndrs;
     document.getElementById("m-rescued").textContent = `${m.rescued} (${m.rescued_pct}%)`;
     document.getElementById("m-cost").textContent = "₹" + m.cost_inr_per_rescue;

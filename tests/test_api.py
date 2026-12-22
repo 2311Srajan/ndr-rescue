@@ -129,3 +129,49 @@ def test_close_with_note_and_release(client):
     c.post(f"/api/ops/conversations/{d2['conversation_id']}/release", json={"agent": "desk"})
     out = c.post(f"/api/chat/{d2['conversation_id']}/messages", json={"text": "tomorrow evening"}).json()
     assert out["messages"]  # the agent answers again
+
+
+@pytest.fixture
+def locked(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPS_TOKEN", "desk-test-pass")
+    monkeypatch.setenv("EVAL_HOOKS", "1")
+    monkeypatch.setenv("FAKE_TMS", "1")
+    monkeypatch.setenv("FAKE_ERROR_RATE", "0")
+    monkeypatch.setenv("FAKE_LOSE_WRITE_RATE", "0")
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "locked.db"))
+    monkeypatch.setenv("KEEPALIVE", "0")
+    monkeypatch.delenv("TMS_API_KEY", raising=False)
+    import app.main as m
+    m = importlib.reload(m)
+    return TestClient(m.app), m
+
+
+def test_desk_needs_sign_in_and_customer_data_is_masked(locked):
+    c, m = locked
+    d = c.post("/api/demo/simulate", json={"scenario": "wrong_pincode", "language": "en"}).json()
+    for line in d["turns"]:
+        c.post(f"/api/chat/{d['conversation_id']}/messages", json={"text": line})
+    cid, awb = d["conversation_id"], d["awb"]
+    # strangers get nothing
+    for url in ("/api/ops/conversations", f"/api/ops/conversations/{cid}", f"/api/ops/shipments/{awb}",
+                "/api/ops/metrics", "/api/ops/activity"):
+        assert c.get(url).status_code == 401, url
+    assert c.get("/api/ops/metrics", headers={"X-Ops-Token": "wrong"}).status_code == 401
+    # the public page only gets totals
+    pub = c.get("/api/public/metrics").json()
+    assert set(pub) == {"ndrs", "contacted", "rescued", "rescued_pct", "cost_inr_per_rescue"}
+    # the desk sees masked data until it reveals, and the reveal is logged
+    H = {"X-Ops-Token": "desk-test-pass"}
+    t = c.get(f"/api/ops/shipments/{awb}", headers=H).json()
+    assert "302" not in t["tms"]["address"]["line1"] and t["tms"]["address"]["pincode"].endswith("•••")
+    msgs = c.get(f"/api/ops/conversations/{cid}", headers=H).json()["messages"]
+    assert not any("Flat 302" in x["text"] or "560038" in x["text"] for x in msgs)
+    assert c.post(f"/api/ops/shipments/{awb}/reveal", headers=H, json={"agent": "fatima"}).status_code == 400
+    assert c.post(f"/api/ops/shipments/{awb}/reveal", headers=H,
+                  json={"agent": "fatima", "reason": "courier can't find the house"}).status_code == 200
+    t = c.get(f"/api/ops/shipments/{awb}", headers=H).json()
+    assert t["tms"]["address"]["pincode"] == "560038"
+    assert any(e["kind"] == "address_revealed" and e["detail"]["by"] == "fatima" for e in t["timeline"])
+    # the eval hooks the graders use are not behind the desk password
+    r = c.post("/api/eval/conversations", json={"awb": m._events[7]["awb"], "tms_api_key": "k"})
+    assert r.status_code == 200

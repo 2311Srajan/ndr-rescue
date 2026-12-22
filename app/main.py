@@ -1,6 +1,7 @@
 """HTTP API: eval hooks, customer chat, ops console, NDR intake (poller + webhook)."""
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import statistics
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 
 from .agent import Agent
 from .llm import make_llm
-from .pii import PIIFilter
+from .pii import PIIFilter, mask, mask_line
 from .store import Store
 from .tms_client import DelliveryTMS, TMSError
 
@@ -193,8 +194,12 @@ def voice_end(conv_id: str, body: VoiceBody):
 
 # ------------------------------------------------------------------ ops console
 def require_ops(x_ops_token: Optional[str] = Header(None), token: Optional[str] = Query(None)):
-    if OPS_TOKEN and OPS_TOKEN not in (x_ops_token, token):
-        raise HTTPException(401, "ops token required")
+    """The desk console and its API need the desk password (OPS_TOKEN) when one is set."""
+    if not OPS_TOKEN:
+        return
+    given = x_ops_token or token or ""
+    if not hmac.compare_digest(given.encode(), OPS_TOKEN.encode()):
+        raise HTTPException(401, "desk sign-in required")
 
 
 @app.post("/api/demo/start")
@@ -257,6 +262,10 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
     return [{k: r[k] for k in keep} for r in rows]
 
 
+def _revealed(awb: str) -> bool:
+    return any(e["kind"] == "address_revealed" for e in store.timeline(awb))
+
+
 @app.get("/api/ops/conversations/{conv_id}", dependencies=[Depends(require_ops)])
 def ops_get(conv_id: str):
     c = store.get_conv(conv_id)
@@ -264,8 +273,29 @@ def ops_get(conv_id: str):
         raise HTTPException(404)
     c.pop("tms_key", None)
     c.pop("phone_hash", None)
-    return {"conversation": c, "messages": store.messages(conv_id),
-            "timeline": store.timeline(c["awb"])}
+    show = _revealed(c["awb"])
+    msgs = store.messages(conv_id)
+    if not show:  # house numbers, pincodes and phone numbers hidden until a desk agent reveals them
+        msgs = [{**m, "text": mask(m["text"])} for m in msgs]
+    return {"conversation": c, "messages": msgs, "timeline": store.timeline(c["awb"]),
+            "pii_revealed": show}
+
+
+class RevealBody(BaseModel):
+    agent: str = "desk"
+    reason: str = ""
+
+
+@app.post("/api/ops/shipments/{awb}/reveal", dependencies=[Depends(require_ops)])
+def ops_reveal(awb: str, body: RevealBody):
+    """Show the full address and chat for this shipment. Logged in the timeline (who and why)."""
+    c = store.open_conv_for_awb(awb)
+    if not c:
+        raise HTTPException(404)
+    if len(body.reason.strip()) < 3:
+        raise HTTPException(400, "say why you need the full address")
+    store.event(awb, c["id"], "address_revealed", {"by": body.agent, "reason": body.reason.strip()[:200]})
+    return {"ok": True}
 
 
 class HumanBody(BaseModel):
@@ -301,6 +331,20 @@ def ops_close(conv_id: str, body: HumanBody):
     if not (body.text or "").strip():
         raise HTTPException(400, "a note is required")
     return agent.desk_close(conv_id, body.agent, body.text.strip())
+
+
+def _mask_tms(tms: dict) -> dict:
+    t = dict(tms)
+    ad = dict(t.get("address") or {})
+    if ad.get("line1"):
+        ad["line1"] = mask_line(ad["line1"])
+    if ad.get("landmark"):
+        ad["landmark"] = ad["landmark"][:2] + "•••"
+    if ad.get("pincode"):
+        ad["pincode"] = ad["pincode"][:3] + "•••"
+    t["address"] = ad
+    t["timeline"] = [{**e, "detail": mask(str(e.get("detail") or ""))} for e in t.get("timeline") or []]
+    return t
 
 
 @app.get("/api/ops/activity", dependencies=[Depends(require_ops)])
@@ -349,7 +393,9 @@ def ops_shipment(awb: str):
                  "payment link sent" if done["next"] else
                  "waiting for a person" if c["state"] in ("needs_person", "human", "handed_to_ops") else "waiting"),
     }
-    return {"awb": awb, "conversation_id": c["id"], "state": c["state"],
+    if tms and not _revealed(awb):
+        tms = _mask_tms(tms)
+    return {"awb": awb, "conversation_id": c["id"], "state": c["state"], "pii_revealed": _revealed(awb),
             "why_person": c.get("why_person"), "issue": c.get("issue"), "desk_note": c.get("desk_note"),
             "stages": [{"key": k, "label": l, "done": done[k], "detail": detail[k]} for k, l in STAGES],
             "tms": tms, "tms_error": tms_error, "timeline": tl}
@@ -365,6 +411,19 @@ def ops_resolve(conv_id: str, body: HumanBody):
     if body.action not in ("reattempt", "address_update", "prepaid", "rto"):
         raise HTTPException(400, "action must be reattempt, address_update, prepaid or rto")
     return agent.human_resolve(conv_id, body.agent, body.action, body.payload)
+
+
+@app.get("/api/public/metrics")
+def public_metrics():
+    """Totals only, no customer data: used by the public overview page."""
+    m = metrics(store.all_convs())
+    keep = ("ndrs", "contacted", "rescued", "rescued_pct", "cost_inr_per_rescue")
+    return {k: m[k] for k in keep}
+
+
+@app.get("/api/ops/login", dependencies=[Depends(require_ops)])
+def ops_login():
+    return {"ok": True}
 
 
 @app.get("/api/ops/metrics", dependencies=[Depends(require_ops)])
@@ -480,7 +539,8 @@ def reminder_loop():
     while True:
         try:
             agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN),
-                       call_after=timedelta(minutes=CALL_MIN) if CALL_MIN > 0 else None)
+                       call_after=timedelta(minutes=CALL_MIN) if CALL_MIN > 0 else None,
+                       desk_sla=timedelta(minutes=float(os.environ.get("DESK_SLA_MINUTES", "15"))))
         except Exception as e:
             log.warning("tick failed: %s", e)
         time.sleep(30)

@@ -296,3 +296,49 @@ def test_language_picker_repeats_question(env):
     talk(agent, cid, "tomorrow evening")
     out = agent.set_language(cid, "bn")["messages"][0]["text"]  # pending confirmation repeated in Bengali
     assert any("\u0980" <= ch <= "\u09FF" for ch in out) and agent.store.get_conv(cid)["state"] == "awaiting_confirm"
+
+
+def test_change_back_to_an_earlier_slot_is_really_written(env):
+    """morning -> evening -> morning: the TMS must end on morning (it used to stay on evening)."""
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "tomorrow morning", "yes", "actually make it evening", "yes",
+               "sorry, morning is better after all", "yes")
+    assert fake.shipments["A1"]["next_attempt"] == {"date": "2026-12-22", "slot": "morning"}, out
+    assert "morning" in out[-1]
+    assert [e["event"] for e in fake.shipments["A1"]["timeline"]].count("REATTEMPT_SCHEDULED") == 3
+
+
+def test_change_back_under_lost_responses_still_no_duplicates(env):
+    agent, fake = env([ndr()], lose_write_rate=1.0)
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "tomorrow morning", "yes", "make it evening", "yes", "morning please", "yes", "yes")
+    assert fake.shipments["A1"]["next_attempt"]["slot"] == "morning"
+    assert len([w for w in fake.writes if w["kind"] == "reattempt"]) == 3
+
+
+def test_waiting_customer_gets_one_update_if_desk_is_slow(env):
+    agent, fake = env([ndr(lang="hi")])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "किसी इंसान से बात कराइए")
+    t0 = datetime.now(timezone.utc)
+    r, h = timedelta(minutes=30), timedelta(hours=2)
+    agent.tick(r, h, now=t0 + timedelta(minutes=5))
+    agent.tick(r, h, now=t0 + timedelta(minutes=16))
+    agent.tick(r, h, now=t0 + timedelta(minutes=40))
+    kinds = [e["kind"] for e in agent.store.timeline("A1")]
+    assert kinds.count("desk_sla_missed") == 1
+    last = [m["text"] for m in agent.store.messages(cid) if m["sender"] == "agent"][-1]
+    assert "इंतज़ार" in last and agent.ops_contact in last
+    assert agent.store.get_conv(cid)["state"] == "needs_person"
+
+
+def test_no_garbled_mixed_script_keywords():
+    import unicodedata
+    from app import nlu
+    lists = [nlu.ABUSE, nlu.DISCOUNT, nlu.PREPAID, nlu.DONT_WANT, nlu.YES, nlu.NO, nlu.HUMAN,
+             *nlu.ISSUES.values()]
+    for words in lists:
+        for w in words:
+            scripts = {unicodedata.name(ch).split()[0] for ch in w if ch.isalpha()} - {"LATIN"}
+            assert len(scripts) <= 1, w

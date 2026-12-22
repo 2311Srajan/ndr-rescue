@@ -34,3 +34,16 @@ class PIIFilter(logging.Filter):
             return True
         record.msg, record.args = mask(msg), None
         return True
+
+
+def mask_line(line: str) -> str:
+    """'Flat 302, Shanti Apartments' -> 'Fl•• •••, Sh•••• Ap••••••' (enough to recognise, not to visit)."""
+    out = []
+    for w in line.split(" "):
+        if any(ch.isdigit() for ch in w):
+            out.append("•" * len(w.rstrip(",")) + ("," if w.endswith(",") else ""))
+        elif len(w) > 2:
+            out.append(w[:2] + "•" * (len(w) - 2))
+        else:
+            out.append(w)
+    return " ".join(out)

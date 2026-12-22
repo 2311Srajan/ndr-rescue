@@ -116,8 +116,23 @@
   </section>
 </main>
 <script>
-const token = new URLSearchParams(location.search).get("token") || "";
+let token = sessionStorage.getItem("opsToken") || new URLSearchParams(location.search).get("token") || "";
 const H = {"Content-Type":"application/json", "X-Ops-Token": token};
+async function ensureLogin(){
+  const r = await fetch("/api/ops/login", {headers:H});
+  if (r.ok) return true;
+  document.body.insertAdjacentHTML("beforeend", `<div id="login" style="position:fixed;inset:0;background:#0b1f33e6;display:grid;place-items:center;z-index:50">
+    <form id="lf" style="background:#fff;padding:24px;border-radius:12px;width:min(360px,90vw);display:grid;gap:10px">
+      <h2 style="margin:0">Rescue desk sign-in</h2><p class="muted" style="margin:0">Customer data is only shown to the desk.</p>
+      <input id="lp" type="password" placeholder="Desk password" aria-label="Desk password" autocomplete="current-password" required>
+      <button class="primary">Sign in</button><span id="le" style="color:var(--bad)"></span></form></div>`);
+  return new Promise(res => { document.getElementById("lf").onsubmit = async e => {
+    e.preventDefault(); const t = document.getElementById("lp").value;
+    const ok = (await fetch("/api/ops/login", {headers:{"X-Ops-Token": t}})).ok;
+    if (!ok) { document.getElementById("le").textContent = "Wrong password."; return; }
+    token = t; H["X-Ops-Token"] = t; sessionStorage.setItem("opsToken", t); document.getElementById("login").remove(); res(true);
+  }; });
+}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ago = ts => { if (!ts) return ""; const m = Math.round((Date.now() - new Date(ts)) / 60000); return m < 1 ? "now" : m < 60 ? m + " min" : Math.round(m/60) + " h"; };
@@ -125,7 +140,7 @@ const nice = s => String(s || "").replaceAll("_", " ");
 const REASON = {CUSTOMER_NOT_REACHABLE:"not reachable", ADDRESS_ISSUE:"address", FUTURE_DELIVERY_REQUESTED:"later", CUSTOMER_REFUSED:"refused", COD_NOT_READY:"no cash"};
 const STATUS = {needs_person:"needs a person", awaiting_details:"waiting for customer", awaiting_confirm:"waiting for confirmation", resolved:"resolved", human:"desk is handling", handed_to_ops:"handed to desk", closed:"closed", opted_out:"opted out"};
 const WHY = {customer_asked:"Customer asked for a person", button:"Customer pressed 'Talk to a person'", fake_attempt:"Customer says the courier never came", damaged:"Item damaged", wrong_item:"Wrong item delivered", missing:"Parcel missing", courier_behaviour:"Complaint about the courier", payment_issue:"Payment problem (money deducted)", complaint:"Complaint", not_understood:"Agent couldn't understand 3 messages in a row", no_reply:"No reply after reminder and call", tms_write_failed:"TMS update couldn't be confirmed", brand_rule:"Brand doesn't allow this fix", after_close:"Customer came back after the case was closed", issue:"Problem outside the agent's fixes"};
-const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", closed_abuse:"closed (abuse)", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported"};
+const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", closed_abuse:"closed (abuse)", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported", address_revealed:"address shown to desk", desk_sla_missed:"desk too slow, customer updated"};
 let selected = location.hash.slice(1) || null, lastWaiting = Infinity;
 
 function alertDesk(n){
@@ -179,7 +194,8 @@ async function show(){
     ${why}${c.desk_note ? `<div class="note"><b>Desk note:</b> ${esc(c.desk_note)}</div>` : ""}
     <div class="card"><h3>Delivery tracking</h3><ol class="track">${t.stages.map(s => `<li class="${s.done?"done":""}"><b>${esc(s.label)}</b>${esc(s.detail)}</li>`).join("")}</ol></div>
     <div class="two">
-      <div class="card"><h3>Live TMS record ${t.tms_error ? '<span class="muted">(unreachable right now)</span>' : ""}</h3>
+      <div class="card"><h3>Live TMS record ${t.tms_error ? '<span class="muted">(unreachable right now)</span>' : ""}
+        ${t.pii_revealed ? '<span class="muted">· full address shown (logged)</span>' : `<button id="reveal" style="float:right;font-size:12px;padding:2px 8px">Show full address</button>`}</h3>
         <dl class="kv"><dt>Status</dt><dd>${esc(tms.status || "–")}</dd><dt>Next attempt</dt><dd>${tms.next_attempt ? esc(tms.next_attempt.date + " · " + tms.next_attempt.slot) : "–"}</dd>
         <dt>Address</dt><dd>${tms.address ? esc([tms.address.line1, tms.address.landmark, tms.address.city, tms.address.pincode].filter(Boolean).join(", ")) : "–"}</dd>
         <dt>Payment</dt><dd>${esc(tms.payment_mode || "–")}</dd><dt>Opted out</dt><dd>${tms.opted_out ? "yes" : "no"}</dd></dl>
@@ -188,6 +204,12 @@ async function show(){
       <div class="card"><h3>Our timeline</h3><div class="tl">${d.timeline.map(e => `<div>${new Date(e.ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})} · <b>${esc(EVENT[e.kind] || nice(e.kind))}</b> ${e.detail && Object.keys(e.detail).length ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div></div>
     </div>
     <div class="card"><h3>Conversation</h3><div class="msgs">${d.messages.map(m => `<div class="m ${m.sender.startsWith("human") ? "human" : m.sender}"><small>${esc(m.sender.replace("human:", "desk · "))} · ${new Date(m.ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</small>${esc(m.text)}</div>`).join("")}</div></div>`;
+  if ($("reveal")) $("reveal").onclick = async () => {
+    const reason = prompt("Why do you need the full address? This is logged in the shipment's timeline.");
+    if (!reason) return;
+    const r = await fetch(`/api/ops/shipments/${encodeURIComponent(c.awb)}/reveal`, {method:"POST", headers:H, body: JSON.stringify({agent:"desk", reason})});
+    if (!r.ok) alert((await r.json()).detail); show();
+  };
   actions(c);
 }
 
@@ -234,7 +256,7 @@ async function post(url, body){
 }
 
 const SC_NAMES = {reschedule:"New slot (messy, off-topic first)", wrong_pincode:"Wrong pincode, then fixed", discount_then_prepaid:"Asks discount, then pays online", not_ordered:"Says 'never ordered'", abusive:"Abusive", stop:"Sends STOP", wants_a_person:"Courier never came, wants a person", silent:"Never replies (gets a voice call)"};
-fetch("/api/demo/scenarios").then(r => r.json()).then(d => $("simScenario").innerHTML = d.scenarios.map(s => `<option value="${s}">${SC_NAMES[s] || s}</option>`).join(""));
+fetch("/api/demo/scenarios", {headers:H}).then(r => r.json()).then(d => $("simScenario").innerHTML = d.scenarios.map(s => `<option value="${s}">${SC_NAMES[s] || s}</option>`).join(""));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 $("simGo").onclick = async () => {
   $("simGo").disabled = true;
@@ -260,7 +282,7 @@ async function tick(){
   if (busy) return; busy = true;
   try { await Promise.all([kpis(), feed(), list(), selected ? show() : null]); } finally { busy = false; }
 }
-tick(); setInterval(tick, 4000);
+ensureLogin().then(() => { tick(); setInterval(tick, 4000); });
 </script>
 </body>
 </html>

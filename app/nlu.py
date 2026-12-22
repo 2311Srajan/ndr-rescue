@@ -71,7 +71,7 @@ STOP_WORDS = ["মেসেজ পাঠাবেন না", "మెసేజ�
               "mat bhejo message", "message mat bhejo", "msg mat bhejo", "sms mat bhejo", "don't message", "dont message", "do not message",
               "stop messaging", "no more messages", "stop texting", "mujhe message mat", "message mat", "message band", "bhejna band",
               "मैसेज मत", "मैसेज बंद", "संदेश मत", "அனுப்ப வேண்டாம்", "நிறுத்து"]
-ABUSE = ["ফালতু", "বাজে সার্ভিস", "পনికిరాని", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
+ABUSE = ["ফালতু", "বাজে সার্ভিস", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
          "pagal", "bekaar", "bakwas", "dimaag mat", "chutiya", "kamina", "ullu",
          "बेकार", "पागल", "बकवास", "परेशान मत", "बेवकूफ",
          "பயனற்ற", "தொல்லை", "முட்டாள்"]
@@ -153,7 +153,7 @@ ISSUES = {
                      "நான் வீட்டில் தான் இருந்தேன்", "কেউ আসেনি", "ఎవరూ రాలేదు", "ಯಾರೂ ಬರಲಿಲ್ಲ",
                      "ആരും വന്നില്ല", "કોઈ આવ્યું નહીં", "કોઈ આવ્યું નથી"],
     "damaged": ["damaged", "broken", "torn", "leaking", "toota", "tuta hua", "टूटा", "खराब", "உடைந்த",
-                "சேதமடைந்த", "ভাঙা", "পగిలిన", "పగిలిన", "ಒಡೆದ", "പൊട്ടിയ", "તૂટેલ"],
+                "சேதமடைந்த", "ভাঙা", "పగిలిన", "ಒಡೆದ", "പൊട്ടിയ", "તૂટેલ"],
     "wrong_item": ["wrong item", "wrong product", "wrong order", "galat item", "galat saman", "गलत सामान",
                    "गलत प्रोडक्ट", "தவறான பொருள்", "ভুল জিনিস", "తప్పు వస్తువు", "ತಪ್ಪು ವಸ್ತು",
                    "തെറ്റായ സാധനം", "ખોટી વસ્તુ"],

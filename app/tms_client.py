@@ -76,8 +76,15 @@ class TokenBucket:
             self.sleep(wait)
 
 
-def idempotency_key(awb: str, action: str, payload: dict) -> str:
-    raw = json.dumps({"awb": awb, "action": action, "payload": payload}, sort_keys=True)
+def idempotency_key(awb: str, action: str, payload: dict, scope: str = "") -> str:
+    """Same key for every retry of ONE decision, a new key for every new decision.
+
+    `scope` identifies the decision (conversation + how many outcomes it has confirmed
+    before). Without it, a customer who goes morning -> evening -> morning would reuse
+    the first write's key, and the TMS would answer from its cache without changing
+    anything back.
+    """
+    raw = json.dumps({"awb": awb, "action": action, "payload": payload, "scope": scope}, sort_keys=True)
     return "ndr-" + hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
@@ -177,7 +184,8 @@ class TMSClient:
 
     # ---------- idempotent writes ----------
     def write_action(self, awb: str, action: str, payload: dict,
-                     already_applied: Callable[[dict], bool], path: Optional[str] = None) -> dict:
+                     already_applied: Callable[[dict], bool], path: Optional[str] = None,
+                     scope: str = "") -> dict:
         """Apply one outcome to the TMS exactly once.
 
         `already_applied(shipment)` returns True if the shipment already reflects this
@@ -185,7 +193,7 @@ class TMSClient:
         again after any failure, because the TMS can lose the response of a write that
         actually succeeded.
         """
-        key = idempotency_key(awb, action, payload)
+        key = idempotency_key(awb, action, payload, scope)
         if already_applied(self.get_shipment(awb)):
             return {"status": "already_applied", "idempotency_key": key}
         body = dict(payload)
@@ -252,11 +260,12 @@ class DelliveryTMS(TMSClient):
             return bool(data.get("valid", True)) and bool(data.get("serviceable", True))
         return True
 
-    def apply(self, awb: str, action: str, payload: dict) -> dict:
+    def apply(self, awb: str, action: str, payload: dict, scope: str = "") -> dict:
         if action == "convert_to_prepaid":
             payload = {"mode": "prepaid"}
         path = PATHS[ACTION_PATH[action]].format(awb=awb)
-        return self.write_action(awb, action, payload, _applied_check(action, payload), path=path)
+        return self.write_action(awb, action, payload, _applied_check(action, payload), path=path,
+                                 scope=scope)
 
     def opt_out(self, awb: str) -> dict:
         return self.apply(awb, "opt_out", {})
