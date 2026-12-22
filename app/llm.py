@@ -25,16 +25,28 @@ from .pii import mask
 log = logging.getLogger("llm")
 
 PROMPT = """You classify one customer chat message about a failed parcel delivery in India.
-The message may be English, Hinglish (Hindi in Roman script), Hindi or Tamil.
+The message may be English, Hinglish (Hindi in Roman script), Hindi, Tamil, Tanglish, Bengali,
+Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia, often misspelt and mixed.
 Personal details are masked like [PHONE], [PIN], [HOUSE], [NAME].
 Reply with JSON only, no prose:
 {"intent": one of ["reschedule","address","prepaid","refuse","not_ordered","discount","abuse","stop","yes","no","offtopic"],
  "day_offset": 0-6 or null (days from today, e.g. tomorrow=1, day after tomorrow=2),
  "slot": "morning"|"afternoon"|"evening"|null,
- "language": "en"|"hinglish"|"hi"|"ta"}
+ "language": "en"|"hinglish"|"hi"|"ta"|"bn"|"te"|"kn"|"ml"|"gu"|"mr"|"pa"|"or"}
 Message: """
 
 INTENT_MAP = {"refuse": "dont_want"}
+
+# Stable Flash-Lite models listed by Google (checked Dec 2026). If the first is retired
+# (HTTP 404), we move to the next one by ourselves instead of silently losing the AI.
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
+
+SUMMARY_PROMPT = """You help a human agent on a courier's rescue desk. Below is a masked chat between
+our assistant and a customer whose cash-on-delivery parcel failed. Personal details are masked.
+In English, in at most 2 short sentences, say what the customer wants and what the agent should
+do next. Never invent facts, refunds or discounts. Plain text only.
+Chat:
+"""
 
 
 class LLM:
@@ -74,13 +86,35 @@ class LLM:
             out.intents = {"offtopic"}  # address details must come from the rules, never the LLM
         return out
 
-    def _call(self, prompt: str) -> str:
+    def summarize(self, lines: list[tuple[str, str]], conv: dict) -> Optional[str]:
+        """A two-line case summary for the desk. Masked in, desk-only out: never sent to the customer."""
+        self.last_cost_inr = 0.0
+        names = (conv.get("customer_name") or "",)
+        chat = "\n".join(f"{who}: {mask(text, names=names)}" for who, text in lines[-12:])
+        try:
+            out = self._call(SUMMARY_PROMPT + chat, json_mode=False).strip()
+        except Exception as e:
+            log.warning("llm summary failed: %s", e)
+            return None
+        self.last_cost_inr = self.cost_per_call_inr
+        return mask(out, names=names)[:400] or None
+
+    def describe(self) -> str:
+        return f"{'Gemini' if self.kind == 'gemini' else 'OpenAI-compatible'} · {self.model}"
+
+    def _call(self, prompt: str, json_mode: bool = True) -> str:
         if self.kind == "gemini":
             url = (f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}"
                    f":generateContent?key={self.key}")
+            cfg = {"temperature": 0}
+            if json_mode:
+                cfg["responseMimeType"] = "application/json"
             r = self.http.post(url, json={"contents": [{"parts": [{"text": prompt}]}],
-                                          "generationConfig": {"temperature": 0,
-                                                               "responseMimeType": "application/json"}})
+                                          "generationConfig": cfg})
+            if r.status_code == 404 and self.model in GEMINI_MODELS[:-1]:
+                self.model = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]
+                log.warning("gemini model retired, switching to %s", self.model)
+                return self._call(prompt, json_mode)
             r.raise_for_status()
             return r.json()["candidates"][0]["content"]["parts"][0]["text"]
         r = self.http.post(f"{self.base_url.rstrip('/')}/chat/completions",
@@ -94,7 +128,7 @@ class LLM:
 def make_llm() -> Optional[LLM]:
     if os.environ.get("GEMINI_API_KEY"):
         return LLM("gemini", os.environ["GEMINI_API_KEY"],
-                   os.environ.get("LLM_MODEL", "gemini-2.0-flash"))
+                   os.environ.get("LLM_MODEL", GEMINI_MODELS[0]))
     if os.environ.get("OPENAI_API_KEY"):
         return LLM("openai", os.environ["OPENAI_API_KEY"],
                    os.environ.get("LLM_MODEL", "llama-3.1-8b-instant"),

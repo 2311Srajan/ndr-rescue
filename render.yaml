@@ -17,3 +17,9 @@ services:
         sync: false
       - key: OPS_TOKEN
         sync: false
+      - key: APP_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: PHONE_MODE
+        value: "off"

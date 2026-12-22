@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+
+from . import convid
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -32,12 +34,12 @@ SLOT_END_HOUR = {"morning": 12, "afternoon": 16, "evening": 20}
 
 class Agent:
     def __init__(self, store: Store, tms_for_key: Callable[[str], DelliveryTMS],
-                 llm=None, ops_contact: str = "support@dellivery.example",
+                 llm=None, phone=None, ops_contact: str = "support@dellivery.example",
                  today: Callable[[], date] = lambda: datetime.now(IST).date(),
                  brand_config: Optional[dict] = None, reply_language: str = "auto",
                  now: Callable[[], datetime] = lambda: datetime.now(IST)):
         """reply_language: "auto" replies in the customer's language; "en" always English."""
-        self.store, self.tms_for_key, self.llm = store, tms_for_key, llm
+        self.store, self.tms_for_key, self.llm, self.phone = store, tms_for_key, llm, phone
         self.reply_language = reply_language
         self.now = now
         self.ops_contact, self.today = ops_contact, today
@@ -54,7 +56,7 @@ class Agent:
         cust = ndr.get("customer") or {}
         phone_hash = hash_phone(cust.get("phone"))
 
-        conv_id = "c_" + uuid.uuid4().hex[:12]
+        conv_id = convid.make(awb, tms_key)
         lang = _lang_from_pref(cust.get("preferred_language"))
         reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
         items = ndr.get("items") or [{}]
@@ -79,9 +81,69 @@ class Agent:
         self._send(conv_id, awb, msg)
         return {"conversation_id": conv_id, "messages": [{"text": msg}]}
 
+    # ---------------------------------------------------------------- recover
+    RECOVERED_STATE = {  # what the TMS shows -> (state, outcome) we carry on from
+        "opted_out": ("opted_out", {"action": "opt_out"}),
+        "RTO_CONFIRMED": ("closed", {"action": "mark_rto"}),
+        "PREPAID": ("resolved", {"action": "convert_to_prepaid"}),
+        "ADDRESS_UPDATED": ("resolved", {"action": "update_address"}),
+        "REATTEMPT_SCHEDULED": ("resolved", {"action": "reschedule"}),
+    }
+
+    def recover(self, conv_id: str, reopen_chat: bool = False) -> Optional[dict]:
+        """Rebuild a conversation our database lost (free-plan restart) from its signed ID.
+
+        The ID carries the AWB and TMS key (see convid.py). The TMS is the source of truth
+        for what was already done, so we read the shipment and continue from there. The
+        customer never sees a 404; the chat history before the restart is gone, which the
+        timeline records honestly as 'recovered_after_restart'.
+        """
+        conv = self.store.get_conv(conv_id)
+        if conv:
+            return conv
+        found = convid.read(conv_id)
+        if not found:
+            return None
+        awb, tms_key = found
+        tms = self.tms_for_key(tms_key)
+        ndr = tms.ndr_for_awb(awb)
+        cust = ndr.get("customer") or {}
+        reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+        items = ndr.get("items") or [{}]
+        state, outcome = "awaiting_details", None
+        try:
+            sh = tms.get_shipment(awb)
+        except Exception:
+            sh = {}
+        if sh.get("opted_out"):
+            state, outcome = self.RECOVERED_STATE["opted_out"]
+        elif str(sh.get("status", "")).upper() == "RTO_CONFIRMED":
+            state, outcome = self.RECOVERED_STATE["RTO_CONFIRMED"]
+        elif str(sh.get("payment_mode", "")).upper().startswith("PREPAID"):
+            state, outcome = self.RECOVERED_STATE["PREPAID"]
+        elif any(e.get("event") == "ADDRESS_UPDATED" for e in sh.get("timeline") or []):
+            state, outcome = self.RECOVERED_STATE["ADDRESS_UPDATED"]
+        elif str(sh.get("status", "")).upper() == "REATTEMPT_SCHEDULED":
+            state, outcome = self.RECOVERED_STATE["REATTEMPT_SCHEDULED"]
+        self.store.create_conv(dict(
+            id=conv_id, awb=awb, ndr_id=ndr.get("ndr_id"), brand=ndr.get("brand", ""),
+            reason_code=reason, language=_lang_from_pref(cust.get("preferred_language")),
+            state=state, pending=None, outcome=outcome,
+            customer_name=(cust.get("name") or "").split(" ")[0],
+            phone_hash=hash_phone(cust.get("phone")), phone_masked=mask_phone(cust.get("phone")),
+            cod_amount=ndr.get("cod_amount") or 0, item=items[0].get("name", "order"),
+            tms_key=tms_key, city=(ndr.get("address") or {}).get("city")))
+        self.store.event(awb, conv_id, "recovered_after_restart",
+                         {"state": state, "tms_status": sh.get("status")})
+        if reopen_chat and state == "awaiting_details":
+            # Someone opened the chat page again: ask the opening question again.
+            key = f"open_{reason}" if f"open_{reason}" in tpl.T else "open_CUSTOMER_NOT_REACHABLE"
+            self._send(conv_id, awb, self._render(key, self.store.get_conv(conv_id)))
+        return self.store.get_conv(conv_id)
+
     # ---------------------------------------------------------------- receive
     def receive(self, conv_id: str, text: str, channel: str = "chat") -> dict:
-        conv = self.store.get_conv(conv_id)
+        conv = self.recover(conv_id)
         if conv is None:
             raise KeyError(conv_id)
         awb = conv["awb"]
@@ -109,9 +171,13 @@ class Agent:
 
         p = parse(text)
         if self.llm and _needs_llm(p, conv):
-            p = self.llm.enrich(p, text, conv) or p
+            ai = self.llm.enrich(p, text, conv)
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            if ai is not None:
+                p = ai
+                self.store.event(awb, conv_id, "understood_by_ai",
+                                 {"intent": sorted(ai.intents)[0], "language": ai.language})
         locked_roman = conv.get("lang_locked") and p.language in ("en", "hinglish")
         if p.language and p.language != conv["language"] and not locked_roman \
                 and _should_switch(conv["language"], p.language, text):
@@ -373,7 +439,7 @@ class Agent:
                 self.store.event(c["awb"], c["id"], "reminder_sent")
                 n += 1
             elif c["reminder_sent_at"] and now - _ts(c["reminder_sent_at"]) >= handoff_after:
-                if c.get("call_state") == "ringing":
+                if c.get("call_state") in ("ringing", "phone_ringing"):
                     self.store.update_conv(c["id"], call_state="missed")
                     self.store.event(c["awb"], c["id"], "voice_call_missed")
                 self.store.update_conv(c["id"], state="handed_to_ops", outcome={"action": "no_reply"},
@@ -424,7 +490,21 @@ class Agent:
         self.store.event(conv["awb"], cid, "escalated_to_desk", {"why": why, "issue": issue})
         if conv.get("call_state") == "active":
             self.end_call(cid, "escalated")
+        self._ai_summary(cid)
         return [self._render("escalated", conv)]
+
+    def _ai_summary(self, conv_id: str) -> None:
+        """Give the person who picks this up a two-line brief, so they don't read the whole chat."""
+        if not self.llm:
+            return
+        c = self.store.get_conv(conv_id)
+        lines = [(m["sender"], m["text"]) for m in self.store.messages(conv_id)]
+        summary = self.llm.summarize(lines, c) if lines else None
+        if summary:
+            self.store.update_conv(conv_id, ai_summary=summary,
+                                   llm_calls=(c["llm_calls"] or 0) + 1,
+                                   llm_cost_inr=(c["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            self.store.event(c["awb"], conv_id, "ai_case_summary", {"chars": len(summary)})
 
     def customer_escalate(self, conv_id: str) -> dict:
         """The customer pressed 'Talk to a person'."""
@@ -451,13 +531,27 @@ class Agent:
         c = self.store.get_conv(conv_id)
         if c["state"] in ("opted_out", "closed") or self.store.is_opted_out(c["phone_hash"]):
             raise PermissionError("customer opted out or conversation closed")
-        self.store.update_conv(conv_id, call_state="ringing", call_at=_now())
-        self.store.event(c["awb"], conv_id, "voice_call_placed", {"by": by})
-        return {"call_state": "ringing"}
+        state, channel = "ringing", "chat"
+        if self.phone and self.phone.supports(self._lang(c)):
+            to = None
+            try:
+                ndr = self.tms_for_key(c["tms_key"]).ndr_for_awb(c["awb"])
+                to = self.phone.number_for((ndr.get("customer") or {}).get("phone"))
+            except Exception as e:  # number lookup failed: fall back to the chat call
+                log.warning("phone number lookup failed for %s: %s", c["awb"], e)
+            if to:
+                try:
+                    self.phone.call(conv_id, to)
+                    state, channel = "phone_ringing", "phone"
+                except Exception as e:
+                    self.store.event(c["awb"], conv_id, "phone_call_failed", {"error": str(e)[:120]})
+        self.store.update_conv(conv_id, call_state=state, call_at=_now())
+        self.store.event(c["awb"], conv_id, "voice_call_placed", {"by": by, "channel": channel})
+        return {"call_state": state, "channel": channel}
 
     def answer_call(self, conv_id: str) -> dict:
         c = self.store.get_conv(conv_id)
-        if c.get("call_state") not in ("ringing", "active"):
+        if c.get("call_state") not in ("ringing", "phone_ringing", "active"):
             raise PermissionError("no call ringing")
         self.store.update_conv(conv_id, call_state="active")
         self.store.event(c["awb"], conv_id, "voice_call_answered")

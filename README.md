@@ -1,6 +1,6 @@
 # NDR Rescue: Dellivery pilot
 
-An AI agent that reaches cash-on-delivery customers after a failed delivery (an NDR), fixes the problem in a chat in their language (English, Hinglish, Hindi, Tamil), and writes the outcome back to the transport system (TMS) exactly once.
+An AI agent that reaches cash-on-delivery customers after a failed delivery (an NDR), fixes the problem in a chat in their language (12 Indian languages), and writes the outcome back to the transport system (TMS) exactly once.
 
 Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Srajan Mishra**.
 
@@ -27,9 +27,20 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 **Live:** https://ndr-rescue-qh5k.onrender.com (3D overview) · desk console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
 
 ## Test logins
-- **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops needs no login (no `OPS_TOKEN` is set on the demo deployment). Click **Start demo chat** to open a customer chat for a random pilot NDR on the built-in test TMS.
+- **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops. Desk password: `rescue-desk-2026` (a demo credential; customer addresses stay masked until an agent clicks **Show full address** and gives a reason, which is logged). Click **Open blank chat** or **Play** to start a customer chat on the built-in test TMS.
 - **Customer chat:** `/chat/<conversation_id>`, linked from the console.
 - **TMS:** any key from `POST /v1/sandbox/tenants` on the sandbox works with the eval hooks. The key `demo` uses the built-in flaky copy of the TMS instead.
+
+## Where is the AI?
+In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, typos and mixed scripts. Rules read the common phrasings in 12 languages at ₹0 and give the same answer every time (300/300 on the samples). An LLM (Gemini Flash-Lite, `GEMINI_API_KEY`) reads every message the rules can't, and writes a two-line brief for every case handed to a person, so the desk doesn't read the whole chat. It only ever sees masked text, and it never writes a customer reply: replies are templates, so the agent cannot promise a refund or a discount. The console shows **AI on / AI off**, and each conversation's timeline shows when the AI read a message. Without a key the agent runs on rules alone, and the console says so.
+
+## If the server restarts
+Render's free plan wipes the local SQLite file on every restart. So, with `APP_SECRET` set, each conversation ID carries the AWB and the TMS key, encrypted and signed (AES-GCM). If an ID comes back after a restart, the agent rebuilds the conversation from the TMS (which already knows what was booked) and carries on: no 404, no second booking, opt-outs kept. The chat history from before the restart is lost and the timeline says so (`recovered_after_restart`). With `DATABASE_URL` (Postgres, e.g. Neon) nothing is lost at all. Render's own free Postgres expires after 30 days, so it isn't used.
+
+## Phone calls, honestly
+- **Without a telephony account** (the live demo today): the "call" rings inside the customer's open web chat and needs Chrome or Edge for speech recognition. That doesn't reach a customer who has closed the chat, who is exactly the one we want to call.
+- **With Twilio** (`PHONE_MODE`, `TWILIO_*`): a real phone call. Twilio rings the customer; we speak the question in their language and listen (speech in 11 Indian locales); the transcript goes through the same agent, the same confirm-before-write and the same TMS write-back. Webhooks are signature-checked. Odia falls back to the chat call.
+- **Test mode** dials only numbers in `PHONE_ALLOWED_TO`, because the sandbox NDRs carry real-looking mobile numbers and a demo must never ring a stranger. **Live mode** dials the number from the TMS at call time; we never store it.
 
 ## Feature status
 
@@ -47,13 +58,16 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 | Bonus: replies in Hindi / Tamil script | ✅ default |
 | NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; poller picks up NDRs that failed in the last 24 h (`POLL_SINCE_HOURS`), 25 per minute; both verified live |
 | CI | ✅ GitHub Actions: tests on SQLite and Postgres, eval gate on the 300 samples |
-| Bonus: outbound voice call | ✅ customers who don't reply get one reminder, then a voice call 15 min later (or when the desk clicks **Call customer**). The call rings inside their chat; the agent speaks in their language (browser TTS) and listens (speech recognition in en/hi/ta/bn/te/kn/ml/gu-IN), using the same agent, confirmation and idempotent write-back. Missed calls go to the desk. A PSTN call (Twilio) would reuse `answer_call` / `voice_turn`. |
+| Bonus: outbound voice call | ⚠️ Built two ways (see **Phone calls, honestly**). Real Twilio phone calls: code and tests done, switched on with a Twilio account. On the live demo today: the in-chat call (one reminder, then a call 15 min later or when the desk clicks **Call customer**; same agent, confirmation and write-back; missed calls go to the desk). |
+| AI understanding + desk brief | ✅ with `GEMINI_API_KEY`; console shows AI on/off and per-message use |
+| Survives restarts | ✅ signed conversation IDs rebuilt from the TMS (`APP_SECRET`); full history with Postgres |
+| Desk sign-in, masked addresses, audited reveal | ✅ `OPS_TOKEN`; addresses masked in the console until an agent gives a reason |
 | Reach a person | ✅ **Talk to a person** button in every chat; asking for a person in any language, or reporting a problem the bot can't fix (courier never came, damaged or wrong item, rude courier, money deducted), goes straight to an urgent desk queue with a sound/notification and wait time; 3 misunderstood messages in a row also escalate |
 | Play customer (simulator) | ✅ console: pick a scenario (messy reschedule, wrong pincode, discount ask, never ordered, abusive, STOP, wants a person, silent) and a language (English, Hinglish, Hindi, Tamil); it plays the customer live through the real chat |
 | More languages | ✅ Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi (told apart from Hindi by common words), Punjabi, Odia: script detection, keywords, native digits, every reply. Translations should get a native-speaker review before a real rollout. |
 | 3D overview page | ✅ `/`: a night-time city where failed parcels get rescued, with live numbers from the console (three.js, bundled; static frame when the visitor prefers reduced motion) |
 | Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
-| Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback |
+| Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback (rebuilt from the TMS after a restart) |
 
 ## Verified against the real TMS sandbox (21 Dec)
 Fresh NDRs created with `POST /v1/sandbox/ndr`, played through the live app, then read back from the TMS. A second batch arrived by **webhook** (no polling) and opened in the customer's language and the brand's tone; Hindi, Tamil-script and Tanglish customers were all booked correctly.
@@ -97,8 +111,8 @@ Cost assumes ₹0.12 per WhatsApp utility message and ₹0.02 per LLM call (the 
 
 ## Key decisions
 
-- **No double reschedules.** Every write carries a deterministic `Idempotency-Key` (hash of AWB + action + payload). Writes are never retried blindly: if the response is lost (5xx, timeout), the client reads the shipment first and only re-sends if the change is not there. Tested at a 100% lost-response rate.
-- **Rules first, LLM second.** Rules understand the common phrasings in all four languages for free and predictably. The LLM is only asked to classify messages the rules don't understand, gets masked text, and never writes replies.
+- **No double reschedules.** Every write carries a deterministic `Idempotency-Key` (hash of AWB + action + payload + which decision in the chat it is). Retries of one decision reuse the key; a new decision (morning → evening → morning again) gets a new one, so the TMS really applies it. Writes are never retried blindly: if the response is lost (5xx, timeout), the client reads the shipment first and only re-sends if the change is not there. Tested at a 100% lost-response rate.
+- **Rules first, LLM second.** Rules understand the common phrasings in all 12 languages for free and predictably. The LLM is only asked to classify messages the rules don't understand, gets masked text, and never writes replies.
 - **Templates, not generated replies.** Every customer-facing message is in `templates.py`, so the agent cannot invent a discount, refund or free delivery.
 - **Confirm before write.** The agent reads the outcome back ("Tue 22 Dec, evening, correct?") and writes only after a yes.
 - **Business rules from the brief:** re-attempts from today to +3 days, no Sundays, slots morning/afternoon/evening; one reminder, then the desk; "not ordered" plus confirmation means RTO.
@@ -126,7 +140,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 100+ tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 150 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
@@ -134,8 +148,8 @@ The TMS key `demo` (and the **Start demo chat** button in the console) runs agai
 ### AI usage log
 - **Tools:** Claude (Anthropic) as a coding assistant, through the whole build.
 - **Used for:** drafting the TMS client, the agent state machine, the NLU keyword tables, reply templates, tests, the eval harness, the console UI and these docs; reading the TMS sandbox docs and probing its real responses; deploying to Render.
-- **Decided and checked by me:** the rules-first/LLM-fallback design, confirm-before-write, read-before-retry, English-only replies by default, scope cuts (no voice, web chat instead of WhatsApp), and the business rules from the brief.
-- **In the running product:** an LLM is optional (Gemini or an OpenAI-compatible API) and only classifies messages the rules miss, from PII-masked text. It never writes replies. With no key set, the product runs on rules alone (as on the 300 samples).
+- **Decided and checked by me:** the rules-first/LLM-fallback design, confirm-before-write, read-before-retry, replies in the customer's language, scope cuts (web chat instead of WhatsApp, phone calls in test mode only), and the business rules from the brief.
+- **In the running product:** Gemini Flash-Lite (optional, `GEMINI_API_KEY`) classifies messages the rules miss and writes desk briefs, from PII-masked text only. It never writes customer replies. With no key the product runs on rules alone (as on the 300 samples).
 
 ### Deploy
 `render.yaml` and `Dockerfile` are included (Render free tier, Railway or Fly all work). Set `EVAL_HOOKS=1`, and `TMS_API_KEY` to turn on the poller. On Render the app pings its own `/healthz` every 10 minutes so the free instance doesn't sleep before the tests (`KEEPALIVE=0` turns this off).

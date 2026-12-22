@@ -53,11 +53,11 @@ flowchart LR
 7. **No reply:** one reminder after 30 min; 15 min later a **voice call** rings in the customer's chat (or the desk places it). Spoken answers go through the same `receive()` path, so confirmation, guard rails and the idempotent write are identical. Unanswered → handed to the desk after 2 h.
 8. Every step goes to the per-shipment **timeline**. The console shows it next to the chat.
 
-## Data model (SQLite)
+## Data model (SQLite or Postgres)
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `conversations` | `id`, `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / active / ended / declined / missed), `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
+| `conversations` | `id` (encrypted AWB + TMS key, so it can be rebuilt after a restart), `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / phone_ringing / active / ended / declined / missed), `ai_summary`, `why_person`, `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
 | `messages` | `conv_id`, `ts`, `sender` (`agent` / `customer` / `human:<name>`), `text` | Full chat for the console |
 | `timeline` | `awb`, `conv_id`, `ts`, `kind`, `detail` (JSON) | `ndr_received`, `customer_message`, `pincode_rejected`, `tms_write_attempt`, `tms_write_ok`, `tms_write_failed`, `reminder_sent`, `handed_to_ops`, `human_takeover`, … |
 | `optouts` | `phone_hash` | Checked before every new conversation |
@@ -72,8 +72,9 @@ Conversation states: `awaiting_details` → `awaiting_confirm` → `resolved`, o
 | **Template replies, never generated** | The agent cannot promise a refund, discount or free delivery, and every reply is reviewable by the brand | Less natural than free-form LLM replies |
 | **Read-before-retry on writes** (on top of the Idempotency-Key) | The brief says the test TMS loses responses to writes that succeeded; the key alone covers retries, the read also covers a restart in the middle of a write | One extra GET per write, inside a 30/min budget |
 | **Confirm before every write** | A wrong re-attempt costs a courier penalty; one extra message is cheap | One more turn per conversation |
-| **SQLite, single process** | Simple to run and deploy for a 5-day pilot | Doesn't scale horizontally; on free hosting the data resets on redeploy. Next step: Postgres |
-| **Voice call inside the chat (browser speech) instead of a phone call** | Works live in 8 Indian locales with no telephony account; same agent and write-back path | Needs the customer to have the chat open; Chrome/Edge for speech recognition (others fall back to typing). Next: Twilio/Exotel PSTN calling the same endpoints |
+| **SQLite by default, Postgres with `DATABASE_URL`** | Simple to run for a 5-day pilot; Postgres for anything real | On free hosting SQLite resets on restart, so conversation IDs are self-describing (encrypted AWB + key) and rebuilt from the TMS; the chat history before a restart is lost unless Postgres is on |
+| **Phone call through Twilio, in-chat call as fallback** | A non-replier rarely has the chat open; a phone call reaches them. Same agent, same confirm and write-back | Needs a Twilio account and a real-number policy; test mode dials only allowlisted numbers; Odia has no tested voice and falls back to the chat call |
+| **AI for understanding, templates for talking** | Rules are free and predictable for common phrasings; the AI covers the long tail and briefs the desk; templates make false promises impossible | Replies are less natural than free-form generation; the AI needs a key (the console shows when it's off) |
 | **Web chat instead of WhatsApp Business** | WhatsApp onboarding takes days | Real rollout needs the WhatsApp Business API and approved templates |
 | **Polling as the source of truth, webhook as a fast path** | Karan said the webhook drops events | Up to 60 s delay on a missed webhook |
 | **One token bucket per TMS key** | Polling, reads and writes share the 30/min budget fairly | Under heavy load, conversations queue behind the limit |

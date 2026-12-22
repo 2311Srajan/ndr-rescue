@@ -342,3 +342,121 @@ def test_no_garbled_mixed_script_keywords():
         for w in words:
             scripts = {unicodedata.name(ch).split()[0] for ch in w if ch.isalpha()} - {"LATIN"}
             assert len(scripts) <= 1, w
+
+
+# ---------------------------------------------------------- restart recovery
+def _restart(agent, tmp_path, name):
+    """Same TMS, same secret, brand-new empty database: what a free-plan redeploy does."""
+    return Agent(Store(str(tmp_path / name)), agent.tms_for_key, today=agent.today)
+
+
+def test_conversation_survives_a_restart_mid_chat(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SECRET", "test-secret")
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "tenant-key-123")["conversation_id"]
+    assert "tenant-key-123" not in cid and "A1" not in cid      # key is encrypted, not readable
+    agent2 = _restart(agent, tmp_path, "after.sqlite")
+    out = talk(agent2, cid, "tomorrow evening please", "yes")
+    assert "Tue 22 Dec" in out[0] and "Done" in out[1]
+    assert len(fake.writes) == 1
+    kinds = [e["kind"] for e in agent2.store.timeline("A1")]
+    assert kinds[0] == "recovered_after_restart"
+
+
+def test_restart_after_write_does_not_write_twice(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SECRET", "test-secret")
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "tomorrow evening please", "yes")
+    agent2 = _restart(agent, tmp_path, "after.sqlite")
+    c = agent2.recover(cid)
+    assert c["state"] == "resolved" and (c["outcome"] or {}).get("action") == "reschedule"
+    talk(agent2, cid, "thanks")
+    assert len(fake.writes) == 1
+
+
+def test_restart_keeps_opt_out(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SECRET", "test-secret")
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "STOP")
+    agent2 = _restart(agent, tmp_path, "after.sqlite")
+    assert agent2.recover(cid)["state"] == "opted_out"
+    assert talk(agent2, cid, "hello?") == [] or len(fake.writes) == 1
+
+
+def test_forged_or_foreign_ids_are_not_recovered(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SECRET", "test-secret")
+    agent, _ = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent2 = _restart(agent, tmp_path, "after.sqlite")
+    tampered = cid[:-4] + ("AAAA" if not cid.endswith("AAAA") else "BBBB")
+    assert agent2.recover(tampered) is None
+    assert agent2.recover("c_0123456789ab") is None
+    monkeypatch.setenv("APP_SECRET", "another-secret")
+    assert agent2.recover(cid) is None
+
+
+# ------------------------------------------------------------------- the AI
+class StubLLM:
+    """Stands in for Gemini: records what it was sent, so we can check masking."""
+    cost_per_call_inr = 0.02
+
+    def __init__(self):
+        self.seen, self.last_cost_inr = [], 0.0
+
+    def enrich(self, p, text, conv):
+        from app.llm import mask as m
+        self.seen.append(m(text, names=(conv.get("customer_name") or "",)))
+        self.last_cost_inr = 0.02
+        from app.nlu import Parse
+        return Parse(language="en", intents={"reschedule"}, source="llm", day_offset=1, slot="evening")
+
+    def summarize(self, lines, conv):
+        self.seen.extend(t for _, t in lines)
+        self.last_cost_inr = 0.02
+        return "Customer says the courier never came and wants a call back."
+
+    def describe(self):
+        return "stub"
+
+
+def test_ai_reads_what_rules_cannot_and_is_logged(env):
+    agent, fake = env([ndr()])
+    agent.llm = StubLLM()
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = talk(agent, cid, "qwzx plbr vrrrm 9876543210")
+    kinds = [e["kind"] for e in agent.store.timeline("A1")]
+    assert "understood_by_ai" in kinds
+    assert agent.llm.seen and "9876543210" not in " ".join(agent.llm.seen)  # masked before it leaves
+    assert "Tue 22 Dec" in out[0]          # the AI's reading drove a normal, templated confirm
+    assert fake.writes == []               # nothing written until the customer confirms
+
+
+def test_ai_brief_for_desk_on_escalation(env):
+    agent, _ = env([ndr()])
+    agent.llm = StubLLM()
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "I want to talk to a human")
+    c = agent.store.get_conv(cid)
+    assert c["state"] == "needs_person" and "courier never came" in c["ai_summary"]
+    assert "ai_case_summary" in [e["kind"] for e in agent.store.timeline("A1")]
+
+
+def test_gemini_moves_to_next_model_if_one_is_retired(monkeypatch):
+    from app import llm as L
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        if "gemini-3.5-flash-lite" in req.url.path:
+            return httpx.Response(404, json={"error": {"message": "not found"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [
+            {"text": '{"intent":"reschedule","day_offset":1,"slot":"morning","language":"en"}'}]}}]})
+
+    m = L.LLM("gemini", "k", L.GEMINI_MODELS[0])
+    m.http = httpx.Client(transport=httpx.MockTransport(handler))
+    from app.nlu import Parse
+    out = m.enrich(Parse(intents={"offtopic"}), "zzz", {"customer_name": "Ravi"})
+    assert out and out.intents == {"reschedule"} and m.model == "gemini-3.1-flash-lite"
+    assert len(calls) == 2

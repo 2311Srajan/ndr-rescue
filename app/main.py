@@ -11,12 +11,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from urllib.parse import parse_qsl
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from .agent import Agent
 from .llm import make_llm
+from .phone import make_phone
 from .pii import PIIFilter, mask, mask_line
 from .store import Store
 from .tms_client import DelliveryTMS, TMSError
@@ -67,7 +70,8 @@ def tms_for_key(key: str) -> DelliveryTMS:
 
 import json as _j
 _brands = _j.load(open(Path(__file__).parent.parent / "config" / "brands.json"))
-agent = Agent(store, tms_for_key, llm=make_llm(), brand_config=_brands,
+phone = make_phone()
+agent = Agent(store, tms_for_key, llm=make_llm(), phone=phone, brand_config=_brands,
               reply_language=os.environ.get("REPLY_LANGUAGE", "auto"),
               ops_contact=os.environ.get("OPS_CONTACT", "Dellivery support, 1800-000-000"))
 app = FastAPI(title="Dellivery NDR Rescue")
@@ -120,7 +124,10 @@ def chat_page(conv_id: str):
 
 @app.get("/api/chat/{conv_id}")
 def chat_get(conv_id: str):
-    c = store.get_conv(conv_id)
+    try:
+        c = agent.recover(conv_id, reopen_chat=True)
+    except TMSError:
+        c = None
     if not c:
         raise HTTPException(404)
     return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
@@ -172,6 +179,69 @@ def _voice(fn, *a):
         raise HTTPException(404)
     except PermissionError as e:
         raise HTTPException(409, str(e))
+
+
+# ----------------------------------------------------- real phone call (Twilio)
+async def _twilio(request: Request) -> dict:
+    """Read a Twilio webhook and refuse it unless the signature is ours."""
+    if phone is None:
+        raise HTTPException(404, "phone calls are off")
+    params = dict(parse_qsl((await request.body()).decode()))
+    url = phone.public_url + request.url.path + (("?" + request.url.query) if request.url.query else "")
+    if not phone.valid_signature(url, params, request.headers.get("X-Twilio-Signature", "")):
+        raise HTTPException(403, "bad signature")
+    return params
+
+
+def _xml(body: str) -> Response:
+    return Response(body, media_type="application/xml")
+
+
+@app.post("/api/phone/{conv_id}/twiml", include_in_schema=False)
+async def phone_answered(conv_id: str, request: Request):
+    params = await _twilio(request)
+    if params.get("AnsweredBy", "").startswith("machine"):
+        agent.end_call(conv_id, "voicemail")
+        return _xml(phone.say_and_hang_up([], "en"))
+    try:
+        out = agent.answer_call(conv_id)
+    except (PermissionError, KeyError, TypeError):
+        return _xml(phone.say_and_hang_up([], "en"))
+    return _xml(phone.say_and_listen(conv_id, out["say"], out["lang"]))
+
+
+@app.post("/api/phone/{conv_id}/heard", include_in_schema=False)
+async def phone_heard(conv_id: str, request: Request, silent: int = 0):
+    params = await _twilio(request)
+    c = store.get_conv(conv_id)
+    lang = agent._lang(c) if c else "en"
+    text = (params.get("SpeechResult") or "").strip()
+    if not text:
+        if silent:      # second silence: say goodbye, keep the chat open
+            agent.end_call(conv_id, "no_speech")
+            return _xml(phone.say_and_hang_up([agent._render("call_bye", c)] if c else [], lang))
+        return _xml(phone.say_and_listen(conv_id, [], lang, reprompt=True))
+    try:
+        out = agent.voice_turn(conv_id, text)
+    except (PermissionError, KeyError):
+        return _xml(phone.say_and_hang_up([], lang))
+    if out["done"]:
+        return _xml(phone.say_and_hang_up(out["say"], out["lang"]))
+    return _xml(phone.say_and_listen(conv_id, out["say"], out["lang"]))
+
+
+@app.post("/api/phone/{conv_id}/status", include_in_schema=False)
+async def phone_status(conv_id: str, request: Request):
+    params = await _twilio(request)
+    how = {"no-answer": "missed", "busy": "missed", "failed": "failed", "canceled": "missed"}.get(
+        params.get("CallStatus", ""), "completed")
+    c = store.get_conv(conv_id)
+    if c and how == "missed" and c.get("call_state") == "phone_ringing":
+        store.update_conv(conv_id, call_state="missed")
+        store.event(c["awb"], conv_id, "voice_call_missed", {"channel": "phone"})
+    elif c:
+        agent.end_call(conv_id, how)
+    return {"ok": True}
 
 
 @app.post("/api/voice/{conv_id}/answer")
@@ -428,7 +498,12 @@ def ops_login():
 
 @app.get("/api/ops/metrics", dependencies=[Depends(require_ops)])
 def ops_metrics():
-    return metrics(store.all_convs())
+    m = metrics(store.all_convs())
+    m["ai"] = {"enabled": agent.llm is not None,
+               "model": agent.llm.describe() if agent.llm else None,
+               "used_on": "messages the rules can't read, and a brief for every case sent to a person",
+               "calls": sum((c.get("llm_calls") or 0) for c in store.all_convs())}
+    return m
 
 
 def metrics(convs: list[dict]) -> dict:
