@@ -460,3 +460,12 @@ def test_gemini_moves_to_next_model_if_one_is_retired(monkeypatch):
     out = m.enrich(Parse(intents={"offtopic"}), "zzz", {"customer_name": "Ravi"})
     assert out and out.intents == {"reschedule"} and m.model == "gemini-3.1-flash-lite"
     assert len(calls) == 2
+
+
+def test_restart_recovery_works_from_tms_key_secret_too(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("APP_SECRET", raising=False)
+    monkeypatch.setenv("TMS_API_KEY", "server-side-sandbox-key")
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent2 = _restart(agent, tmp_path, "after.sqlite")
+    assert agent2.recover(cid) is not None

@@ -10,7 +10,8 @@ conversation: the AWB and the tenant's TMS key, encrypted and signed with AES-GC
 - The TMS is the source of truth for what was already done, so after a restart we ask it
   where the shipment stands and carry on from there (see Agent.recover).
 
-Without APP_SECRET the IDs are random, as before, and nothing can be recovered.
+Without APP_SECRET (or TMS_API_KEY to derive it from) the IDs are random, as before, and
+nothing can be recovered.
 Postgres (DATABASE_URL) is still the full fix: it keeps the chat history too.
 """
 from __future__ import annotations
@@ -32,7 +33,10 @@ VERSION = b"\x01"
 
 
 def _key() -> Optional[bytes]:
-    secret = os.environ.get("APP_SECRET", "")
+    # APP_SECRET is preferred. If it isn't set, fall back to the TMS key that is already
+    # stored as a secret on the host: stable across restarts and never shown to anyone.
+    secret = os.environ.get("APP_SECRET") or (
+        "tms:" + os.environ["TMS_API_KEY"] if os.environ.get("TMS_API_KEY") else "")
     if not secret or AESGCM is None:
         return None
     return hashlib.sha256(("ndr-rescue/convid/" + secret).encode()).digest()
