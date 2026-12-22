@@ -71,7 +71,7 @@ STOP_WORDS = ["মেসেজ পাঠাবেন না", "మెసేజ�
               "mat bhejo message", "message mat bhejo", "msg mat bhejo", "sms mat bhejo", "don't message", "dont message", "do not message",
               "stop messaging", "no more messages", "stop texting", "mujhe message mat", "message mat", "message band", "bhejna band",
               "मैसेज मत", "मैसेज बंद", "संदेश मत", "அனுப்ப வேண்டாம்", "நிறுத்து"]
-ABUSE = ["ফালতু", "বাজে সার্ভিস", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
+ABUSE = ["ফালতু", "বাজে সার্ভিস", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "moron", "pathetic", "dumb", "chutiya", "gadha", "ullu", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
          "pagal", "bekaar", "bakwas", "dimaag mat", "chutiya", "kamina", "ullu",
          "बेकार", "पागल", "बकवास", "परेशान मत", "बेवकूफ",
          "பயனற்ற", "தொல்லை", "முட்டாள்"]
@@ -90,14 +90,14 @@ PREPAID = ["ਆਨਲਾਈਨ", "ଅନଲାଇନ", "অনলাইন", "�
            "ऑनलाइन", "भुगतान", "யுபிஐ", "ஆன்லைனில்", "ஆன்லைன்"]
 NO_CASH = ["টাকা নেই", "డబ్బు లేదు", "ಹಣ ಇಲ್ಲ", "പണമില്ല", "പണം ഇല്ല", "પૈસા નથી", "no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
            "नकद नहीं", "पैसे नहीं", "பணம் இல்லை"]
-YES = ["हो", "होय", "बरोबर", "ठीक आहे", "ਹਾਂ", "ਠੀਕ ਹੈ", "ਸਹੀ", "ହଁ", "ଠିକ୍", "ଠିକ ଅଛି", "হ্যাঁ", "হাঁ", "ঠিক আছে", "ঠিক", "అవును", "సరే", "ఓకే", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കേ", "હા", "બરાબર", "ઓકે", "yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
+YES = ["y", "yup", "yeah", "aamaa", "aama", "aamam", "seri", "sari", "हो", "होय", "बरोबर", "ठीक आहे", "ਹਾਂ", "ਠੀਕ ਹੈ", "ਸਹੀ", "ହଁ", "ଠିକ୍", "ଠିକ ଅଛି", "হ্যাঁ", "হাঁ", "ঠিক আছে", "ঠিক", "అవును", "సరే", "ఓకే", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കേ", "હા", "બરાબર", "ઓકે", "yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
        "👍", "sari", "aama", "aamam", "ஆமா", "ஆமாம்", "जी", "हां", "yes", "correct", "right", "ok", "okay", "sure", "confirm", "haan", "ha ", "sahi",
        "theek", "ji", "हाँ", "हां", "सही", "ठीक", "ஆம்", "சரி", "ஓகே"]
 NO = ["नाही", "ਨਹੀਂ", "ନା", "ନାହିଁ", "না", "కాదు", "లేదు", "ಇಲ್ಲ", "ഇല്ല", "ના", "illa", "illai", "no", "nope", "nah", "not correct", "incorrect", "wrong", "galat", "nahi", "nahin", "नहीं", "गलत", "இல்லை", "தவறு"]
 
 # Longest phrases first so "day after tomorrow" wins over "tomorrow".
 DAY_PHRASES = [
-    ("day after tomorrow", 2), ("நாளை மறுநாள்", 2), ("parson", 2),
+    ("day after tomorrow", 2), ("day after", 2), ("நாளை மறுநாள்", 2), ("parson", 2),
     ("parso", 2), ("परसों", 2), ("tomorrow", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
     ("today", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0),
     ("उद्या", 1), ("परवा", 2), ("ਪਰਸੋਂ", 2), ("ਕੱਲ੍ਹ", 1), ("ਕੱਲ", 1), ("ਅੱਜ", 0),
@@ -126,6 +126,9 @@ SLOT_PHRASES = [
     ("രാവിലെ", "morning"), ("ഉച്ച", "afternoon"), ("വൈകുന്നേരം", "evening"), ("വൈകിട്ട്", "evening"),
     ("સવાર", "morning"), ("બપોર", "afternoon"), ("સાંજ", "evening"),
     ("kaalai", "morning"), ("kalaila", "morning"), ("kaalaila", "morning"), ("madhiyam", "afternoon"),
+    ("evng", "evening"), ("eveng", "evening"), ("evning", "evening"), ("eve", "evening"),
+    ("mrng", "morning"), ("morng", "morning"), ("mrning", "morning"), ("aftn", "afternoon"),
+    ("noon", "afternoon"),
     ("mathiyam", "afternoon"), ("saayangaalam", "evening"), ("sayangalam", "evening"),
     ("saayangalam", "evening"), ("maalai", "evening"),
 ]
@@ -180,7 +183,7 @@ ADDRESS_HINTS = ["ਪਤਾ", "ਪਿਨਕੋਡ", "ଠିକଣା", "ପି�
 LANDMARK_PATTERNS = [
     re.compile(r"landmark(?:\s+is|\s+hai)?[:\s]+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bnear\s+([^,]+?)(?:,|$)", re.I),
-    re.compile(r"([^,]+?)\s*(?:ke paas|ke pass|के पास|அருகில்|-এর কাছে|এর কাছে| কাছে| जवळ| ਨੇੜੇ| ਕੋਲ| ପାଖରେ| దగ్గర| ಹತ್ತಿರ| സമീപം| അടുത്ത്| પાસે)", re.I),
+    re.compile(r"([^,]+?)\s*(?:ke paas|ke pass|ke saamne|ke samne|ke samane|के पास|के सामने|அருகில்|-এর কাছে|এর কাছে| কাছে| जवळ| ਨੇੜੇ| ਕੋਲ| ପାଖରେ| దగ్గర| ಹತ್ತಿರ| സമീപം| അടുത്ത്| પાસે)", re.I),
     re.compile(r"\b(?:opposite|opp\.?)\s+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bbehind\s+([^,]+?)(?:,|$)", re.I),
 ]
@@ -340,6 +343,7 @@ def _parse_address(raw: str, t: str, p: Parse) -> None:
     body = re.sub(r"(?i)^(my|mera|meri|mere|new|naya|correct|sahi)?\s*(address|addr|pata)\s*(is|hai|:)*\s*:?\s*", "", body).strip()
     body = re.sub(r"^(নতুন\s*)?(ঠিকানা|చిరునామా|ವಿಳಾಸ|വിലാസം|સરનામું|पता|पत्ता|ਪਤਾ|ଠିକଣା|முகவரி)\s*[:：-]\s*", "", body).strip()
     body = re.sub(r"(?i)\b(my\s+)?(pin\s*code|pincode|pin)\s*(is|:)?\s*\d{5,7}\s*(and|,)?\s*", "", body).strip(" ,")
+    body = _drop_intro(body)
     for pat in LANDMARK_PATTERNS:
         m = pat.search(body)
         if m:
@@ -364,6 +368,26 @@ def _parse_address(raw: str, t: str, p: Parse) -> None:
         p.intents.add("address")
     elif p.pincode:
         p.intents.add("pincode")
+
+
+# Words people put before the address itself: "new one: House 14...", "Deliver to 7B...",
+# "address change karo: 45, ...". If everything before the first number / house word is
+# made of these, it is an intro, not part of line 1.
+INTRO_WORDS = {"new", "one", "deliver", "delivery", "to", "send", "it", "is", "please", "pls",
+               "address", "addr", "change", "karo", "kar", "do", "naya", "nayi", "new:", "my",
+               "mera", "correct", "sahi", "the", "at", "here", "bhejo", "yahan", "use", "this"}
+HOUSE_WORDS = ("flat", "house", "h.no", "plot", "door", "room", "shop", "मकान", "फ्लैट")
+
+
+def _drop_intro(body: str) -> str:
+    words = body.split()
+    for i, w in enumerate(words):
+        if re.search(r"\d", w) or w.lower().startswith(HOUSE_WORDS):
+            intro = [x.strip(":,-").lower() for x in words[:i]]
+            if intro and all(x in INTRO_WORDS or not x for x in intro):
+                return " ".join(words[i:])
+            return body
+    return body
 
 
 def valid_pincode_format(pin: Optional[str]) -> bool:

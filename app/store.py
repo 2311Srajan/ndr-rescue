@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 
 NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT", "misses INTEGER DEFAULT 0",
                "escalated_at TEXT", "issue TEXT", "lang_locked INTEGER DEFAULT 0",
-               "why_person TEXT", "desk_note TEXT", "ai_summary TEXT")
+               "why_person TEXT", "desk_note TEXT", "ai_summary TEXT",
+               "source TEXT", "chat_seen_at TEXT")
 
 
 def now_iso() -> str:

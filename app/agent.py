@@ -46,7 +46,8 @@ class Agent:
         self.brand_config = brand_config or {}
 
     # ------------------------------------------------------------------ start
-    def start(self, awb: str, tms_key: str, ndr: Optional[dict] = None) -> dict:
+    def start(self, awb: str, tms_key: str, ndr: Optional[dict] = None, source: str = "tms") -> dict:
+        """source: 'tms' (webhook/poller), 'eval' (test hooks) or 'demo' (console simulator)."""
         existing = self.store.open_conv_for_awb(awb)
         if existing and existing["state"] in OPEN_STATES and existing["tms_key"] == tms_key:
             return {"conversation_id": existing["id"], "messages": []}
@@ -65,7 +66,7 @@ class Agent:
                    outcome=None, customer_name=(cust.get("name") or "").split(" ")[0],
                    phone_hash=phone_hash, phone_masked=mask_phone(cust.get("phone")),
                    cod_amount=ndr.get("cod_amount") or 0, item=items[0].get("name", "order"),
-                   tms_key=tms_key, city=(ndr.get("address") or {}).get("city"))
+                   tms_key=tms_key, city=(ndr.get("address") or {}).get("city"), source=source)
         self.store.create_conv(row)
         self.store.event(awb, conv_id, "ndr_received",
                          {"reason": reason, "attempt_no": ndr.get("attempt_no"),
@@ -132,7 +133,7 @@ class Agent:
             customer_name=(cust.get("name") or "").split(" ")[0],
             phone_hash=hash_phone(cust.get("phone")), phone_masked=mask_phone(cust.get("phone")),
             cod_amount=ndr.get("cod_amount") or 0, item=items[0].get("name", "order"),
-            tms_key=tms_key, city=(ndr.get("address") or {}).get("city")))
+            tms_key=tms_key, city=(ndr.get("address") or {}).get("city"), source="tms"))
         self.store.event(awb, conv_id, "recovered_after_restart",
                          {"state": state, "tms_status": sh.get("status")})
         if reopen_chat and state == "awaiting_details":
@@ -448,9 +449,30 @@ class Agent:
                 n += 1
             elif (call_after is not None and c["reminder_sent_at"] and not c.get("call_state")
                   and now - _ts(c["reminder_sent_at"]) >= call_after):
-                self.place_call(c["id"], by="auto")
+                if self._call_can_reach(c, now):
+                    self.place_call(c["id"], by="auto")
+                else:
+                    # An in-chat call only rings if the chat is open; ringing a closed chat
+                    # reaches nobody and only inflates "calls placed". Say so in the timeline.
+                    self.store.update_conv(c["id"], call_state="skipped")
+                    self.store.event(c["awb"], c["id"], "voice_call_skipped", {"why": "chat_not_open"})
                 n += 1
         return n
+
+    CHAT_OPEN_WINDOW = timedelta(minutes=5)
+
+    def _call_can_reach(self, c: dict, now: datetime) -> bool:
+        if self.phone and self.phone.supports(self._lang(c)):
+            return True                      # a real phone call reaches a closed chat too
+        seen = c.get("chat_seen_at")
+        return bool(seen) and now - _ts(seen) <= self.CHAT_OPEN_WINDOW
+
+    def chat_seen(self, conv_id: str, c: Optional[dict] = None) -> None:
+        """The chat page polls; remember (at most once a minute) that it is open."""
+        c = c or self.store.get_conv(conv_id)
+        now = datetime.now(timezone.utc)
+        if c and (not c.get("chat_seen_at") or now - _ts(c["chat_seen_at"]) > timedelta(minutes=1)):
+            self.store.update_conv(conv_id, chat_seen_at=_iso(now))
 
     # ----------------------------------------------------- language picker
     def set_language(self, conv_id: str, lang: str) -> dict:
@@ -670,7 +692,9 @@ def _should_switch(old: str, new: str, text: str) -> bool:
 
 
 def _new_info(p: Parse) -> bool:
-    return bool(p.has("reschedule", "address", "pincode", "prepaid", "not_ordered", "dont_want"))
+    # "no wait, day after" / "nahi, shaam ko": a correction carries a day or a slot.
+    return bool(p.has("reschedule", "address", "pincode", "prepaid", "not_ordered", "dont_want")
+                or p.day_offset is not None or p.weekday is not None or p.slot)
 
 
 def _needs_llm(p: Parse, conv: dict) -> bool:

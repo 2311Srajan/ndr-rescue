@@ -27,7 +27,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 **Live:** https://ndr-rescue-qh5k.onrender.com (3D overview) · desk console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
 
 ## Test logins
-- **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops. Desk password: `rescue-desk-2026` (a demo credential; customer addresses stay masked until an agent clicks **Show full address** and gives a reason, which is logged). Click **Open blank chat** or **Play** to start a customer chat on the built-in test TMS.
+- **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops. The headline recovery % is measured on customers who replied (on the sandbox nobody answers the poller's chats); reply rate and the share of all NDRs sit next to it, and the **source** filter separates the TMS feed, the test hooks and the demo simulator. Desk password: `rescue-desk-2026` (a demo credential; customer addresses stay masked until an agent clicks **Show full address** and gives a reason, which is logged). Click **Open blank chat** or **Play** to start a customer chat on the built-in test TMS.
 - **Customer chat:** `/chat/<conversation_id>`, linked from the console.
 - **TMS:** any key from `POST /v1/sandbox/tenants` on the sandbox works with the eval hooks. The key `demo` uses the built-in flaky copy of the TMS instead.
 
@@ -95,6 +95,14 @@ Each shipment got exactly one write event in its TMS timeline.
 
 Cost assumes ₹0.12 per WhatsApp utility message and ₹0.02 per LLM call (the rules handled all 300 samples without the LLM). The brief's limit was ₹10.
 
+### Is it just tuned to the 300 samples? (`data/holdout_conversations.jsonl`)
+A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79 new chats the agent had never seen: texting shorthand ("tmrw evng", "2moro mrng"), changes of mind ("no wait, day after"), Tanglish, address intros ("Deliver to 7B…", "naya address … ke saamne"), insults it hadn't seen, and the 8 languages the samples barely cover.
+
+- **First run, before any change: 69/79 (87.3%).** This is the honest "unseen data" number.
+- What failed: shorthand slot words, Tanglish "yes" (aamaa), address intros leaking into line 1, "ke saamne" as a landmark, a correction with "no" plus a new day being read as a plain no, and two insults missing from the list.
+- I fixed these as general rules (not per case): **79/79**, and still 300/300 on the samples, also on the flaky TMS, with 0 double writes. Both sets now gate CI.
+- Since the fixes were made against this set, it is no longer unseen. The next honest check is a fresh set, or week-1 transcripts from the pilot, audited by hand. With `GEMINI_API_KEY` set, the AI also reads what the rules miss.
+
 ## How each requirement is met
 
 | Requirement | Where |
@@ -140,7 +148,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 150 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 151 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

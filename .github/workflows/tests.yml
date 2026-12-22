@@ -31,9 +31,10 @@ jobs:
         run: |
           python -m eval.run_eval data/sample_conversations.jsonl > eval_report.json
           python -m eval.run_eval data/sample_conversations.jsonl --flaky > eval_report_flaky.json
+          python -m eval.run_eval data/holdout_conversations.jsonl --flaky > eval_report_holdout.json
           python - <<'PY'
           import json
-          for f in ("eval_report.json", "eval_report_flaky.json"):
+          for f in ("eval_report.json", "eval_report_flaky.json", "eval_report_holdout.json"):
               r = json.load(open(f))
               print(f, r["outcome_accuracy"], "double writes:", r["double_writes"])
               assert r["outcome_accuracy"] >= 0.995 and r["double_writes"] == 0 and r["promise_violations"] == 0

@@ -97,7 +97,7 @@ def require_eval():
 @app.post("/api/eval/conversations", dependencies=[Depends(require_eval)])
 def eval_start(body: StartBody):
     try:
-        out = agent.start(body.awb, body.tms_api_key)
+        out = agent.start(body.awb, body.tms_api_key, source="eval")
     except TMSError as e:
         raise HTTPException(502, f"TMS error: {e}")
     return {"conversation_id": out["conversation_id"], "messages": out["messages"]}
@@ -130,6 +130,7 @@ def chat_get(conv_id: str):
         c = None
     if not c:
         raise HTTPException(404)
+    agent.chat_seen(conv_id, c)
     return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
             "language": c["language"], "lang_locked": bool(c.get("lang_locked")),
             "messages": [m for m in store.messages(conv_id)]}
@@ -278,7 +279,7 @@ def demo_start():
     for _ in range(20):
         ev = _random.choice(_events)
         if not store.open_conv_for_awb(ev["awb"]):
-            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev)
+            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev, source="demo")
             return {"conversation_id": out["conversation_id"], "chat_url": f"/chat/{out['conversation_id']}",
                     "reason": ev["reason_code"]}
     raise HTTPException(409, "no fresh demo NDR found")
@@ -309,7 +310,7 @@ def demo_simulate(body: SimBody):
         ev = _random.choice([e for e in _events if e["reason_code"] == sc["reason"]])
         if not store.open_conv_for_awb(ev["awb"]):
             ev = {**ev, "customer": {**ev["customer"], "preferred_language": _SIM_LANG[body.language]}}
-            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev)
+            out = agent.start(ev["awb"], DEMO_KEY, ndr=ev, source="demo")
             return {"conversation_id": out["conversation_id"], "awb": ev["awb"],
                     "turns": sc[body.language], "silent": not sc[body.language]}
     raise HTTPException(409, "no fresh demo NDR found")
@@ -323,13 +324,15 @@ def ops_page():
 @app.get("/api/ops/conversations", dependencies=[Depends(require_ops)])
 def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
              brand: Optional[str] = None, language: Optional[str] = None,
-             q: Optional[str] = None):
+             q: Optional[str] = None, source: Optional[str] = None):
     rows = store.list_convs(state, reason, brand, language, q)
+    if source:
+        rows = [r for r in rows if (r.get("source") or "tms") == source]
     rows.sort(key=lambda r: (r["state"] != "needs_person", ))  # people waiting for a person first
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
             "created_at", "human_takeover", "phone_masked", "customer_name", "call_state",
-            "escalated_at", "issue", "why_person")
-    return [{k: r[k] for k in keep} for r in rows]
+            "escalated_at", "issue", "why_person", "source")
+    return [{k: r.get(k) for k in keep} for r in rows]
 
 
 def _revealed(awb: str) -> bool:
@@ -487,7 +490,8 @@ def ops_resolve(conv_id: str, body: HumanBody):
 def public_metrics():
     """Totals only, no customer data: used by the public overview page."""
     m = metrics(store.all_convs())
-    keep = ("ndrs", "contacted", "rescued", "rescued_pct", "cost_inr_per_rescue")
+    keep = ("ndrs", "contacted", "replied", "rescued", "rescued_pct", "reply_rate_pct",
+            "cost_inr_per_rescue_replied")
     return {k: m[k] for k in keep}
 
 
@@ -497,8 +501,11 @@ def ops_login():
 
 
 @app.get("/api/ops/metrics", dependencies=[Depends(require_ops)])
-def ops_metrics():
-    m = metrics(store.all_convs())
+def ops_metrics(source: Optional[str] = None):
+    convs = store.all_convs()
+    if source:
+        convs = [c for c in convs if (c.get("source") or "tms") == source]
+    m = metrics(convs)
     m["ai"] = {"enabled": agent.llm is not None,
                "model": agent.llm.describe() if agent.llm else None,
                "used_on": "messages the rules can't read, and a brief for every case sent to a person",
@@ -506,7 +513,13 @@ def ops_metrics():
     return m
 
 
+SOURCES = {"tms": "TMS feed", "eval": "test hooks", "demo": "demo & simulator"}
+
+
 def metrics(convs: list[dict]) -> dict:
+    """Headline recovery is measured on customers who replied: on the sandbox nobody answers
+    the poller's chats, and counting those would describe the sandbox, not the agent.
+    Reply rate and the share of all NDRs are reported next to it, so nothing is hidden."""
     contacted = [c for c in convs if (c["msgs_sent"] or 0) > 0]
     replied = [c for c in contacted if c["last_customer_at"]]
     resolved = [c for c in convs if c["state"] == "resolved"]
@@ -522,20 +535,32 @@ def metrics(convs: list[dict]) -> dict:
     for c in convs:
         by_state[c["state"]] = by_state.get(c["state"], 0) + 1
     msg_cost = float(os.environ.get("MSG_COST_INR", "0.12"))
-    cost = sum((c["msgs_sent"] or 0) * msg_cost + (c["llm_cost_inr"] or 0) for c in convs)
+    def spend(cs):
+        return sum((c["msgs_sent"] or 0) * msg_cost + (c["llm_cost_inr"] or 0) for c in cs)
+    cost = spend(convs)
+    by_source: dict[str, int] = {}
+    for c in convs:
+        k = c.get("source") or "tms"
+        by_source[k] = by_source.get(k, 0) + 1
     return {
         "ndrs": len(convs), "contacted": len(contacted), "replied": len(replied),
+        "no_reply_yet": len(contacted) - len(replied),
+        "reply_rate_pct": round(100 * len(replied) / max(1, len(contacted)), 1),
         "resolved": len(resolved), "rescued": len(rescued),
-        "rescued_pct": round(100 * len(rescued) / max(1, len(contacted)), 1),
+        "rescued_pct": round(100 * len(rescued) / max(1, len(replied)), 1),
+        "rescued_of_all_pct": round(100 * len(rescued) / max(1, len(contacted)), 1),
+        "by_source": by_source,
         "rto_confirmed": sum(1 for c in resolved if (c["outcome"] or {}).get("action") == "rto"),
         "median_minutes_to_resolve": round(statistics.median(ttr), 1) if ttr else None,
         "by_state": by_state,
         "waiting_for_person": len(waiting),
         "longest_wait_minutes": round(max(waits), 1) if waits else 0,
-        "voice_calls": sum(1 for c in convs if c.get("call_state")),
+        "voice_calls": sum(1 for c in convs if c.get("call_state") not in (None, "", "skipped")),
+        "voice_skipped": sum(1 for c in convs if c.get("call_state") == "skipped"),
         "voice_answered": sum(1 for c in convs if c.get("call_state") in ("active", "ended")),
         "cost_inr_total": round(cost, 2),
         "cost_inr_per_rescue": round(cost / max(1, len(rescued)), 2),
+        "cost_inr_per_rescue_replied": round(spend(replied) / max(1, len(rescued)), 2),
     }
 
 

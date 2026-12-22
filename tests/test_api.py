@@ -159,7 +159,8 @@ def test_desk_needs_sign_in_and_customer_data_is_masked(locked):
     assert c.get("/api/ops/metrics", headers={"X-Ops-Token": "wrong"}).status_code == 401
     # the public page only gets totals
     pub = c.get("/api/public/metrics").json()
-    assert set(pub) == {"ndrs", "contacted", "rescued", "rescued_pct", "cost_inr_per_rescue"}
+    assert set(pub) == {"ndrs", "contacted", "replied", "rescued", "rescued_pct",
+                        "reply_rate_pct", "cost_inr_per_rescue_replied"}
     # the desk sees masked data until it reveals, and the reveal is logged
     H = {"X-Ops-Token": "desk-test-pass"}
     t = c.get(f"/api/ops/shipments/{awb}", headers=H).json()
@@ -175,3 +176,17 @@ def test_desk_needs_sign_in_and_customer_data_is_masked(locked):
     # the eval hooks the graders use are not behind the desk password
     r = c.post("/api/eval/conversations", json={"awb": m._events[7]["awb"], "tms_api_key": "k"})
     assert r.status_code == 200
+
+
+def test_metrics_measure_recovery_on_customers_who_replied():
+    from app.main import metrics
+    base = dict(msgs_sent=2, llm_cost_inr=0, resolved_at=None, created_at="2026-12-21T10:00:00+00:00",
+                call_state=None, escalated_at=None, source="tms")
+    silent = [dict(base, id=f"s{i}", state="handed_to_ops", outcome=None, last_customer_at=None) for i in range(9)]
+    rescued = dict(base, id="r1", state="resolved", outcome={"action": "reattempt"},
+                   last_customer_at="2026-12-21T10:05:00+00:00", resolved_at="2026-12-21T10:06:00+00:00",
+                   source="eval")
+    m = metrics(silent + [rescued])
+    assert m["rescued_pct"] == 100.0 and m["rescued_of_all_pct"] == 10.0
+    assert m["reply_rate_pct"] == 10.0 and m["no_reply_yet"] == 9
+    assert m["by_source"] == {"tms": 9, "eval": 1}

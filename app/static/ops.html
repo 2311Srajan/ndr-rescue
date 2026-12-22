@@ -107,6 +107,7 @@
 <main>
   <section class="panel" aria-label="Conversations">
     <div class="filters">
+      <select id="source" aria-label="Where the chat came from"><option value="">All sources</option><option value="tms">TMS feed</option><option value="eval">Test hooks</option><option value="demo">Demo &amp; simulator</option></select>
       <select id="state" aria-label="Status"><option value="">All statuses</option><option value="needs_person">Needs a person</option><option value="awaiting_details">Waiting for customer</option><option value="awaiting_confirm">Waiting for confirmation</option><option value="resolved">Resolved</option><option value="human">Desk is handling</option><option value="handed_to_ops">Handed to desk</option><option value="closed">Closed (abuse)</option><option value="opted_out">Opted out</option></select>
       <select id="reason" aria-label="Failure reason"><option value="">All reasons</option><option value="CUSTOMER_NOT_REACHABLE">Not reachable</option><option value="ADDRESS_ISSUE">Address issue</option><option value="FUTURE_DELIVERY_REQUESTED">Future delivery</option><option value="CUSTOMER_REFUSED">Refused</option><option value="COD_NOT_READY">Cash not ready</option></select>
       <select id="language" aria-label="Language"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option><option value="bn">Bengali</option><option value="te">Telugu</option><option value="kn">Kannada</option><option value="ml">Malayalam</option><option value="gu">Gujarati</option><option value="mr">Marathi</option><option value="pa">Punjabi</option><option value="or">Odia</option></select>
@@ -144,7 +145,7 @@ const nice = s => String(s || "").replaceAll("_", " ");
 const REASON = {CUSTOMER_NOT_REACHABLE:"not reachable", ADDRESS_ISSUE:"address", FUTURE_DELIVERY_REQUESTED:"later", CUSTOMER_REFUSED:"refused", COD_NOT_READY:"no cash"};
 const STATUS = {needs_person:"needs a person", awaiting_details:"waiting for customer", awaiting_confirm:"waiting for confirmation", resolved:"resolved", human:"desk is handling", handed_to_ops:"handed to desk", closed:"closed", opted_out:"opted out"};
 const WHY = {customer_asked:"Customer asked for a person", button:"Customer pressed 'Talk to a person'", fake_attempt:"Customer says the courier never came", damaged:"Item damaged", wrong_item:"Wrong item delivered", missing:"Parcel missing", courier_behaviour:"Complaint about the courier", payment_issue:"Payment problem (money deducted)", complaint:"Complaint", not_understood:"Agent couldn't understand 3 messages in a row", no_reply:"No reply after reminder and call", tms_write_failed:"TMS update couldn't be confirmed", brand_rule:"Brand doesn't allow this fix", after_close:"Customer came back after the case was closed", issue:"Problem outside the agent's fixes"};
-const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", closed_abuse:"closed (abuse)", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported", address_revealed:"address shown to desk", desk_sla_missed:"desk too slow, customer updated", recovered_after_restart:"rebuilt from TMS after a server restart", understood_by_ai:"AI read a message the rules couldn't", ai_case_summary:"AI wrote a brief for the desk", phone_call_failed:"phone call could not be placed"};
+const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", closed_abuse:"closed (abuse)", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported", address_revealed:"address shown to desk", desk_sla_missed:"desk too slow, customer updated", recovered_after_restart:"rebuilt from TMS after a server restart", understood_by_ai:"AI read a message the rules couldn't", ai_case_summary:"AI wrote a brief for the desk", phone_call_failed:"phone call could not be placed", voice_call_skipped:"no call: chat not open, no phone line"};
 let selected = location.hash.slice(1) || null, lastWaiting = Infinity;
 
 function alertDesk(n){
@@ -154,7 +155,7 @@ function alertDesk(n){
 if ("Notification" in window && Notification.permission === "default") document.addEventListener("click", () => Notification.requestPermission(), { once:true });
 
 async function kpis(){
-  const m = await (await fetch("/api/ops/metrics", {headers:H})).json();
+  const m = await (await fetch("/api/ops/metrics" + ($("source").value ? "?source=" + $("source").value : ""), {headers:H})).json();
   if (lastWaiting !== Infinity && m.waiting_for_person > lastWaiting) alertDesk(m.waiting_for_person - lastWaiting);
   lastWaiting = m.waiting_for_person;
   const ai = m.ai || {}, b = $("aiBadge");
@@ -162,11 +163,14 @@ async function kpis(){
   b.textContent = ai.enabled ? `AI on · ${ai.model} · ${ai.calls} calls` : "AI off · rules only";
   b.title = ai.enabled ? "AI reads " + ai.used_on : "Set GEMINI_API_KEY to switch the AI on";
   const k = [
-    ["main", m.ndrs, "Total failed deliveries"], ["main", m.contacted, "Customers contacted"],
-    ["main", m.rescued, "Deliveries recovered"], ["main", m.rescued_pct + "%", "Recovery percentage"],
+    ["main", m.ndrs, "Total failed deliveries"],
+    ["main", m.contacted, `Customers contacted · ${m.replied} replied (${m.reply_rate_pct}%)`],
+    ["main", m.rescued, "Deliveries recovered"],
+    ["main", m.rescued_pct + "%", `Recovered, of customers who replied · ${m.rescued_of_all_pct}% of all`],
     [m.waiting_for_person ? "alert" : "", m.waiting_for_person, "Waiting for a person" + (m.waiting_for_person ? ` · longest ${Math.round(m.longest_wait_minutes)} min` : "")],
     ["", m.median_minutes_to_resolve == null ? "–" : m.median_minutes_to_resolve + " min", "Median time to resolve"],
-    ["", `${m.voice_answered}/${m.voice_calls}`, "Voice calls answered"], ["", "₹" + m.cost_inr_per_rescue, "Cost per recovery"]];
+    ["", `${m.voice_answered}/${m.voice_calls}`, "Voice calls answered" + (m.voice_skipped ? ` · ${m.voice_skipped} not rung (chat closed)` : "")],
+    ["", "₹" + m.cost_inr_per_rescue_replied, `Cost per recovery · ₹${m.cost_inr_total} spent in all`]];
   $("kpis").innerHTML = k.map(([c, v, l]) => `<div class="kpi ${c}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
 }
 async function feed(){
@@ -178,7 +182,7 @@ async function feed(){
 $("feed").onclick = async e => { const d = e.target.closest("div[data-awb]"); if (!d) return; $("q").value = d.dataset.awb; await list(); const r = document.querySelector("#rows tr[data-id]"); if (r) { selected = r.dataset.id; show(); list(); } };
 
 async function list(){
-  const p = new URLSearchParams(); ["state","reason","language","q"].forEach(f => $(f).value && p.set(f, $(f).value));
+  const p = new URLSearchParams(); ["source","state","reason","language","q"].forEach(f => $(f).value && p.set(f, $(f).value));
   const rows = await (await fetch("/api/ops/conversations?" + p, {headers:H})).json();
   $("rows").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id===selected?"sel":""} ${r.state==="needs_person"?"urgent":""}">
     <td>${esc(r.awb)}</td><td class="brand">${esc(r.brand)}</td><td>${esc(REASON[r.reason_code] || nice(r.reason_code))}</td><td>${esc(r.language)}</td>
@@ -187,7 +191,7 @@ async function list(){
   $("updated").textContent = "updated " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
 }
 $("rows").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) { selected = tr.dataset.id; show(); list(); } };
-["state","reason","language"].forEach(f => $(f).onchange = list); $("q").oninput = list;
+["state","reason","language"].forEach(f => $(f).onchange = list); $("source").onchange = () => { list(); kpis(); }; $("q").oninput = list;
 
 async function show(){
   if (!selected) return;

@@ -174,6 +174,8 @@ def test_brand_formal_tone_and_languages(env):
 def test_voice_call_after_reminder_then_booking_by_voice(env):
     agent, fake = env([ndr(lang="ta")])
     cid = agent.start("A1", "k")["conversation_id"]
+    agent.CHAT_OPEN_WINDOW = timedelta(days=1)                       # customer has the chat open
+    agent.store.update_conv(cid, chat_seen_at=datetime.now(timezone.utc).isoformat())
     t0 = datetime.now(timezone.utc)
     r, h, c = timedelta(minutes=30), timedelta(hours=2), timedelta(minutes=15)
     agent.tick(r, h, now=t0 + timedelta(minutes=31), call_after=c)          # reminder
@@ -194,6 +196,8 @@ def test_voice_call_after_reminder_then_booking_by_voice(env):
 def test_missed_call_goes_to_desk(env):
     agent, fake = env([ndr()])
     cid = agent.start("A1", "k")["conversation_id"]
+    agent.CHAT_OPEN_WINDOW = timedelta(days=1)                       # customer has the chat open
+    agent.store.update_conv(cid, chat_seen_at=datetime.now(timezone.utc).isoformat())
     t0 = datetime.now(timezone.utc)
     r, h, c = timedelta(minutes=30), timedelta(hours=2), timedelta(minutes=15)
     for m in (31, 50, 200):
@@ -469,3 +473,15 @@ def test_restart_recovery_works_from_tms_key_secret_too(env, tmp_path, monkeypat
     cid = agent.start("A1", "k")["conversation_id"]
     agent2 = _restart(agent, tmp_path, "after.sqlite")
     assert agent2.recover(cid) is not None
+
+
+
+def test_no_auto_call_into_a_closed_chat(env):
+    agent, _ = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]          # chat never opened
+    t0 = datetime.now(timezone.utc)
+    r, h, c = timedelta(minutes=30), timedelta(hours=2), timedelta(minutes=15)
+    agent.tick(r, h, now=t0 + timedelta(minutes=31), call_after=c)
+    agent.tick(r, h, now=t0 + timedelta(minutes=50), call_after=c)
+    assert agent.store.get_conv(cid)["call_state"] == "skipped"
+    assert "voice_call_skipped" in [e["kind"] for e in agent.store.timeline("A1")]
