@@ -10,6 +10,8 @@ from app.pii import mask
 from app.store import Store
 from app.tms_client import DelliveryTMS
 
+from .conftest import empty_postgres
+
 MONDAY = date(2026, 12, 21)
 
 
@@ -350,7 +352,12 @@ def test_no_garbled_mixed_script_keywords():
 
 # ---------------------------------------------------------- restart recovery
 def _restart(agent, tmp_path, name):
-    """Same TMS, same secret, brand-new empty database: what a free-plan redeploy does."""
+    """Same TMS, same secret, brand-new empty database: what a free-plan redeploy does.
+
+    A new file is enough on SQLite. On Postgres every Store opens the same database, so it
+    has to be emptied, or the old conversation is still there and recovery never runs.
+    """
+    empty_postgres()
     return Agent(Store(str(tmp_path / name)), agent.tms_for_key, today=agent.today)
 
 
@@ -365,6 +372,18 @@ def test_conversation_survives_a_restart_mid_chat(env, tmp_path, monkeypatch):
     assert len(fake.writes) == 1
     kinds = [e["kind"] for e in agent2.store.timeline("A1")]
     assert kinds[0] == "recovered_after_restart"
+
+
+def test_restart_with_the_same_database_keeps_the_history(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SECRET", "test-secret")
+    agent, _ = env([ndr()])
+    path = str(tmp_path / "kept.sqlite")
+    before = Agent(Store(path), agent.tms_for_key, today=agent.today)
+    cid = before.start("A1", "k")["conversation_id"]
+    talk(before, cid, "tomorrow evening please")
+    after = Agent(Store(path), agent.tms_for_key, today=agent.today)
+    assert after.recover(cid)["state"] == before.store.get_conv(cid)["state"]
+    assert "recovered_after_restart" not in [e["kind"] for e in after.store.timeline("A1")]
 
 
 def test_restart_after_write_does_not_write_twice(env, tmp_path, monkeypatch):
