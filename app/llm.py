@@ -20,7 +20,7 @@ from typing import Optional
 
 import httpx
 
-from .nlu import NEGATION, UNCLEAR_YES, Parse
+from .nlu import NEGATION, UNCLEAR_YES, Parse, parse
 from .pii import mask
 
 log = logging.getLogger("llm")
@@ -99,7 +99,8 @@ class LLM:
         """A two-line case summary for the desk. Masked in, desk-only out: never sent to the customer."""
         self.last_cost_inr = 0.0
         names = (conv.get("customer_name") or "",)
-        chat = "\n".join(f"{who}: {mask(text, names=names)}" for who, text in lines[-12:])
+        chat = "\n".join(f"{who}: {'[address details]' if parse(text).address_like else mask(text, names=names)}"
+                         for who, text in lines[-12:])
         try:
             out = self._call(SUMMARY_PROMPT + chat, json_mode=False).strip()
         except Exception as e:

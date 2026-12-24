@@ -549,3 +549,16 @@ def test_not_an_opt_out(env, text):
     cid = agent.start("A1", "k")["conversation_id"]
     talk(agent, cid, text)
     assert agent.store.get_conv(cid)["state"] != "opted_out" and not fake.opt_outs
+
+
+def test_addresses_never_reach_the_llm(env):
+    from app import llm as L
+    agent, _ = env([ndr(reason="ADDRESS_ISSUE")])
+    sent = []
+    m = L.LLM("gemini", "k", L.GEMINI_MODELS[0])
+    m._call = lambda prompt, json_mode=True: sent.append(prompt) or '{"intent":"offtopic"}'
+    agent.llm = m
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, "6, Anna Nagar", "Flat 9, Shanti Apartments, near SBI ATM, 110016", "zzz qqq", "talk to a human")
+    text = " ".join(sent).lower()
+    assert sent and "anna nagar" not in text and "shanti" not in text and "sbi" not in text

@@ -223,6 +223,7 @@ class Parse:
     line1: Optional[str] = None
     landmark: Optional[str] = None
     pincode: Optional[str] = None
+    address_like: bool = False  # looks like it holds an address: must not reach the LLM
     affirms: bool = False  # starts with a clear yes, e.g. "haan bhejo link"
     source: str = "rules"
 
@@ -361,6 +362,7 @@ def parse(text: str) -> Parse:
         n = next(g for g in m.groups() if g)
         p.day_offset = _NUM.get(n) or int(n)
     looks_like_address = bool(PIN_RE.search(raw)) or _contains(t, ADDRESS_HINTS)
+    p.address_like = looks_like_address or ("," in raw and bool(re.search(r"\d", raw)))
     if p.day_offset is None and p.weekday is None and not looks_like_address:
         p.month_day = _month_day(t)
     if p.day_offset is None and _contains(t, ["next week", "agle hafte", "अगले हफ्ते", "அடுத்த வாரம்"]):

@@ -32,7 +32,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 - **TMS:** any key from `POST /v1/sandbox/tenants` on the sandbox works with the eval hooks. The key `demo` uses the built-in flaky copy of the TMS instead.
 
 ## Where is the AI?
-In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, typos and mixed scripts. Rules read the common phrasings in 12 languages at ₹0 and give the same answer every time (300/300 on the samples). An LLM (Gemini Flash-Lite, `GEMINI_API_KEY`) reads every message the rules can't, and writes a two-line brief for every case handed to a person, so the desk doesn't read the whole chat. It only ever sees masked text, and it never writes a customer reply: replies are templates, so the agent cannot promise a refund or a discount. The console shows **AI on / AI off**, and each conversation's timeline shows when the AI read a message. Without a key the agent runs on rules alone, and the console says so.
+In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, typos and mixed scripts. Rules read the common phrasings in 12 languages at ₹0 and give the same answer every time (300/300 on the samples). An LLM (Gemini Flash-Lite, `GEMINI_API_KEY`) reads every message the rules can't, and writes a two-line brief for every case handed to a person, so the desk doesn't read the whole chat. It only ever sees masked text, messages that look like an address are never sent to it at all, and it never writes a customer reply: replies are templates, so the agent cannot promise a refund or a discount. The console shows **AI on / AI off**, and each conversation's timeline shows when the AI read a message. Without a key the agent runs on rules alone, and the console says so.
 
 ## If the server restarts
 Render's free plan wipes the local SQLite file on every restart. So, with `APP_SECRET` set, each conversation ID carries the AWB and the TMS key, encrypted and signed (AES-GCM). If an ID comes back after a restart, the agent rebuilds the conversation from the TMS (which already knows what was booked) and carries on: no 404, no second booking, opt-outs kept. The chat history from before the restart is lost and the timeline says so (`recovered_after_restart`). With `DATABASE_URL` (Postgres, e.g. Neon) nothing is lost at all. Render's own free Postgres expires after 30 days, so it isn't used.
@@ -98,10 +98,10 @@ Cost assumes ₹0.12 per WhatsApp utility message and ₹0.02 per LLM call (the 
 ### Is it just tuned to the 300 samples? (`data/holdout_conversations.jsonl`)
 A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79 new chats the agent had never seen: texting shorthand ("tmrw evng", "2moro mrng"), changes of mind ("no wait, day after"), Tanglish, address intros ("Deliver to 7B…", "naya address … ke saamne"), insults it hadn't seen, and the 8 languages the samples barely cover.
 
-- **First run, before any change: 69/79 (87.3%).** This is the honest "unseen data" number.
+- **First run, before any change: 69/79 (87.3%).** The harder sets below scored lower.
 - What failed: shorthand slot words, Tanglish "yes" (aamaa), address intros leaking into line 1, "ke saamne" as a landmark, a correction with "no" plus a new day being read as a plain no, and two insults missing from the list.
 - I fixed these as general rules (not per case): **79/79**, and still 300/300 on the samples, also on the flaky TMS, with 0 double writes. Both sets now gate CI.
-- Since the fixes were made against this set, it is no longer unseen, so two more sets followed on 24 Dec, written with harder, more casual wording. The right answers were fixed before each first run.
+- Since the fixes were made against this set, it is no longer unseen, so two more sets followed on 24 Dec, written with harder, more casual wording. The right answers were fixed before each first run. (Five `blind2` addresses first used pincodes the fake TMS doesn't serve, which made the raw score 27/64; with only those pincodes corrected, the same old code scores 31/64.)
 
 | Unseen set (rules only, no AI) | First run | After general fixes |
 |---|---|---|
@@ -110,7 +110,7 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 | 24 Dec, 60 chats (`blind3`, code frozen first) | **39/60 (65%)** | 60/60 |
 
 - **65% is the honest number for the rules on casual wording they have never seen.** The "after" column is not a prediction: those sets were used for the fixes. `blind2` and `blind3` were written by the AI coding assistant, which had already seen the code; real customers may do better or worse.
-- **It fails safe:** a miss means the agent asks again (and hands over to a person after three), not a wrong booking. No double writes in any run.
+- **What a miss looks like:** in these runs the agent mostly asked again (and hands over to a person after three misses). One `blind3` address was saved with stray words in line 1. No double writes in any run.
 - **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The LLM's own accuracy has not been measured yet.
 - **A serious bug found this way:** "incorrect", "that's not right" and "ठीक नहीं है" contain a yes-word and were read as a yes, so the agent booked what the customer had just rejected. Negation now always wins, the LLM cannot override it, and tests cover it.
 
@@ -159,7 +159,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 196 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 197 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

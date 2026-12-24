@@ -714,6 +714,8 @@ def _days_until(month_day: tuple, today: date) -> int:
 
 
 def _needs_llm(p: Parse, conv: dict) -> bool:
+    if p.address_like:
+        return False  # masking hides house numbers but not street names, so addresses stay here
     # A bare "no" outside a yes/no question ("mujhe ye nahi lena") also needs a closer read.
     return p.intents == {"offtopic"} or (p.intents == {"no"} and conv["state"] == "awaiting_details")
 
