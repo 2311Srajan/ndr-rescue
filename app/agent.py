@@ -253,6 +253,9 @@ class Agent:
         if conv["state"] == "awaiting_confirm" and pending:
             if p.intents == {"yes"} or (p.has("yes") and not _new_info(p)):
                 return self._commit(conv, pending)
+            if p.affirms and (pending["action"], *p.intents) in (
+                    ("prepaid", "prepaid"), ("rto", "dont_want"), ("rto", "not_ordered")):
+                return self._commit(conv, pending)  # "haan bhejo link", "yes, cancel it"
             if p.has("no") and not _new_info(p):
                 self.store.update_conv(cid, state="awaiting_details", pending=None)
                 return [self._render("not_confirmed", conv)]
@@ -288,6 +291,8 @@ class Agent:
         offset = p.day_offset
         if offset is None and p.weekday is not None:
             offset = (p.weekday - today.weekday()) % 7
+        if offset is None and p.month_day:
+            offset = _days_until(p.month_day, today)
         if offset is None and prev.get("date"):
             offset = (date.fromisoformat(prev["date"]) - today).days
         slot = p.slot or prev.get("slot")
@@ -694,11 +699,23 @@ def _should_switch(old: str, new: str, text: str) -> bool:
 def _new_info(p: Parse) -> bool:
     # "no wait, day after" / "nahi, shaam ko": a correction carries a day or a slot.
     return bool(p.has("reschedule", "address", "pincode", "prepaid", "not_ordered", "dont_want")
-                or p.day_offset is not None or p.weekday is not None or p.slot)
+                or p.day_offset is not None or p.weekday is not None or p.month_day or p.slot)
+
+
+def _days_until(month_day: tuple, today: date) -> int:
+    """Days from today to "23 december" / "the 24th" (the next one). 99 when there is no such date,
+    which the 0-3 day rule then refuses politely."""
+    month, day = month_day
+    for ahead in range(0, 367):
+        d = today + timedelta(days=ahead)
+        if d.day == day and month in (None, d.month):
+            return ahead
+    return 99
 
 
 def _needs_llm(p: Parse, conv: dict) -> bool:
-    return p.intents == {"offtopic"}
+    # A bare "no" outside a yes/no question ("mujhe ye nahi lena") also needs a closer read.
+    return p.intents == {"offtopic"} or (p.intents == {"no"} and conv["state"] == "awaiting_details")
 
 
 def _lang_from_pref(pref: Optional[str]) -> str:

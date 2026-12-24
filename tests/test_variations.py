@@ -4,6 +4,7 @@ Each case: (reason, preferred language, customer turns, expected outcome in the 
 expected reply script). Today is Monday 21 Dec 2026, so +1 = Tue 22, +2 = Wed 23.
 """
 import re
+import tempfile
 from datetime import date
 
 import httpx
@@ -222,3 +223,43 @@ def test_stop_inside_a_sentence_is_not_an_opt_out():
     p = parse("You people are useless idiots, stop wasting my time")
     assert "abuse" in p.intents and "stop" not in p.intents
     assert "stop" in parse("STOP").intents and "stop" in parse("please stop messaging me").intents
+
+
+def make_env():
+    fake = FakeTMS([{"awb": "A1", "ndr_id": "NA1", "brand": "boAt", "reason_code": R, "cod_amount": 499,
+                     "payment_mode": "COD", "address": {"line1": "x", "pincode": "110016"},
+                     "customer": {"name": "Ravi", "phone": "9876543210", "preferred_language": "en"},
+                     "items": [{"name": "Trimmer"}]}], today=MONDAY)
+    tms = lambda k: DelliveryTMS("https://t", k, transport=httpx.MockTransport(fake),
+                                 sleep=lambda s: None, rate_per_min=10**6)
+    return Agent(Store(tempfile.mktemp(suffix=".db")), tms, today=lambda: MONDAY), fake
+
+
+# ---- found on 24 Dec: a yes-word inside a "no" was read as a yes and written to the TMS
+@pytest.mark.parametrize("text", [
+    "incorrect", "that's not right", "that’s not right", "not ok", "not sure", "don't confirm", "not correct",
+    "no that is not correct", "sahi nahi hai", "nahi theek nahi hai", "theek nahi", "सही नहीं है", "ठीक नहीं है",
+    "சரி இல்லை", "সঠিক না", "ಸರಿ ಇಲ್ಲ", "સાચું નથી", "ok who are you", "ok but why", "yes but not tomorrow"])
+def test_a_negated_yes_never_books(text):
+    agent, fake = make_env()
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent.receive(cid, "tomorrow evening")
+    agent.receive(cid, text)
+    assert fake.writes == [], text
+
+
+@pytest.mark.parametrize("text", ["yes", "that works", "absolutely", "no problem", "koi dikkat nahi", "bilkul",
+                                  "haan bhai pakka", "yes please go ahead thanks", "बिल्कुल", "seri"])
+def test_a_clear_yes_books_once(text):
+    agent, fake = make_env()
+    cid = agent.start("A1", "k")["conversation_id"]
+    agent.receive(cid, "tomorrow evening")
+    agent.receive(cid, text)
+    assert len(fake.writes) == 1, text
+
+
+def test_dates_outside_the_window_are_refused():
+    agent, fake = make_env()
+    cid = agent.start("A1", "k")["conversation_id"]
+    out = agent.receive(cid, "29 december morning")["messages"][0]["text"]
+    assert "3 days" in out and not fake.writes

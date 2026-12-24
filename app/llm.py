@@ -15,11 +15,12 @@ import json
 import logging
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
 
-from .nlu import Parse
+from .nlu import NEGATION, UNCLEAR_YES, Parse
 from .pii import mask
 
 log = logging.getLogger("llm")
@@ -49,6 +50,10 @@ Chat:
 """
 
 
+def _weekday() -> str:
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%A")
+
+
 class LLM:
     def __init__(self, kind: str, key: str, model: str, base_url: Optional[str] = None,
                  cost_per_call_inr: float = 0.02):
@@ -61,7 +66,8 @@ class LLM:
         self.last_cost_inr = 0.0
         masked = mask(text, names=(conv.get("customer_name") or "",))
         try:
-            raw = self._call(PROMPT + json.dumps(masked, ensure_ascii=False))
+            raw = self._call(f"Today is {_weekday()} in India.\n" + PROMPT
+                             + json.dumps(masked, ensure_ascii=False))
         except Exception as e:
             log.warning("llm failed: %s", e)
             return None
@@ -77,6 +83,9 @@ class LLM:
         if intent not in {"reschedule", "address", "prepaid", "dont_want", "not_ordered",
                           "discount", "abuse", "stop", "yes", "no", "offtopic"}:
             return None
+        low = text.lower()
+        if intent == "yes" and (NEGATION.search(low) or UNCLEAR_YES.search(low)):
+            intent = "offtopic"  # the AI may never turn a "no" or a doubt into a booking
         out = Parse(language=p.language or d.get("language"), intents={intent}, source="llm",
                     line1=p.line1, landmark=p.landmark, pincode=p.pincode)
         if intent == "reschedule":
@@ -105,11 +114,13 @@ class LLM:
     def _call(self, prompt: str, json_mode: bool = True) -> str:
         if self.kind == "gemini":
             url = (f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}"
-                   f":generateContent?key={self.key}")
+                   ":generateContent")
             cfg = {"temperature": 0}
             if json_mode:
                 cfg["responseMimeType"] = "application/json"
-            r = self.http.post(url, json={"contents": [{"parts": [{"text": prompt}]}],
+            # key in a header, never in the URL: URLs end up in error messages and logs
+            r = self.http.post(url, headers={"x-goog-api-key": self.key},
+                               json={"contents": [{"parts": [{"text": prompt}]}],
                                           "generationConfig": cfg})
             if r.status_code == 404 and self.model in GEMINI_MODELS[:-1]:
                 self.model = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]

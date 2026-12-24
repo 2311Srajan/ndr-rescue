@@ -504,3 +504,48 @@ def test_no_auto_call_into_a_closed_chat(env):
     agent.tick(r, h, now=t0 + timedelta(minutes=50), call_after=c)
     assert agent.store.get_conv(cid)["call_state"] == "skipped"
     assert "voice_call_skipped" in [e["kind"] for e in agent.store.timeline("A1")]
+
+
+def test_gemini_key_never_in_url_or_logs(caplog):
+    from app import llm as L
+    from app.nlu import Parse
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        return httpx.Response(429, json={"error": {"message": "quota"}})
+
+    m = L.LLM("gemini", "SECRET-KEY-123", L.GEMINI_MODELS[0])
+    m.http = httpx.Client(transport=httpx.MockTransport(handler))
+    with caplog.at_level("DEBUG"):
+        assert m.enrich(Parse(intents={"offtopic"}), "zzz", {}) is None  # falls back to the rules
+    assert seen[0].headers["x-goog-api-key"] == "SECRET-KEY-123"
+    assert "SECRET-KEY-123" not in str(seen[0].url) and "SECRET-KEY-123" not in caplog.text
+
+
+def test_ai_cannot_turn_a_no_into_a_booking(env):
+    from app import llm as L
+    from app.nlu import Parse
+    m = L.LLM("gemini", "k", L.GEMINI_MODELS[0])
+    m._call = lambda *a, **k: '{"intent":"yes","day_offset":null,"slot":null,"language":"en"}'
+    for text in ("that is hardly right, no", "ok but why", "सही तो नहीं लगता"):
+        assert m.enrich(Parse(intents={"offtopic"}), text, {}).intents == {"offtopic"}, text
+
+
+@pytest.mark.parametrize("text", ["stop sending me these", "Don't ever message this number",
+                                  "ye message bhejna band karo", "never text me again", "quit spamming me",
+                                  "please do not whatsapp me", "msg karna band karo"])
+def test_opt_out_in_other_words(env, text):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, text)
+    assert agent.store.get_conv(cid)["state"] == "opted_out" and "A1" in fake.opt_outs
+
+
+@pytest.mark.parametrize("text", ["I did not get any message", "don't deliver today, come tomorrow evening",
+                                  "no one contacted me, come tomorrow evening", "tell the delivery guy don't text, just call"])
+def test_not_an_opt_out(env, text):
+    agent, fake = env([ndr()])
+    cid = agent.start("A1", "k")["conversation_id"]
+    talk(agent, cid, text)
+    assert agent.store.get_conv(cid)["state"] != "opted_out" and not fake.opt_outs

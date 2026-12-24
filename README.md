@@ -101,7 +101,18 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 - **First run, before any change: 69/79 (87.3%).** This is the honest "unseen data" number.
 - What failed: shorthand slot words, Tanglish "yes" (aamaa), address intros leaking into line 1, "ke saamne" as a landmark, a correction with "no" plus a new day being read as a plain no, and two insults missing from the list.
 - I fixed these as general rules (not per case): **79/79**, and still 300/300 on the samples, also on the flaky TMS, with 0 double writes. Both sets now gate CI.
-- Since the fixes were made against this set, it is no longer unseen. The next honest check is a fresh set, or week-1 transcripts from the pilot, audited by hand. With `GEMINI_API_KEY` set, the AI also reads what the rules miss.
+- Since the fixes were made against this set, it is no longer unseen, so two more sets followed on 24 Dec, written with harder, more casual wording. The right answers were fixed before each first run.
+
+| Unseen set (rules only, no AI) | First run | After general fixes |
+|---|---|---|
+| 22 Dec, 79 chats (`holdout`) | 69/79 (87%) | 79/79 |
+| 24 Dec, 64 chats (`blind2`) | 31/64 (48%) | 64/64 |
+| 24 Dec, 60 chats (`blind3`, code frozen first) | **39/60 (65%)** | 60/60 |
+
+- **65% is the honest number for the rules on casual wording they have never seen.** The "after" column is not a prediction: those sets were used for the fixes. `blind2` and `blind3` were written by the AI coding assistant, which had already seen the code; real customers may do better or worse.
+- **It fails safe:** a miss means the agent asks again (and hands over to a person after three), not a wrong booking. No double writes in any run.
+- **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The LLM's own accuracy has not been measured yet.
+- **A serious bug found this way:** "incorrect", "that's not right" and "ठीक नहीं है" contain a yes-word and were read as a yes, so the agent booked what the customer had just rejected. Negation now always wins, the LLM cannot override it, and tests cover it.
 
 ## How each requirement is met
 
@@ -148,7 +159,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 152 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 196 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
