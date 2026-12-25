@@ -15,6 +15,7 @@ promise a refund or discount it was not given.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from . import convid
@@ -171,7 +172,7 @@ class Agent:
                 return {"messages": [{"text": note}]}
 
         p = parse(text)
-        if self.llm and _needs_llm(p, conv):
+        if self.llm and _needs_llm(p, conv) and not _asks_who(text):
             ai = self.llm.enrich(p, text, conv)
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
@@ -228,6 +229,12 @@ class Agent:
             self.store.update_conv(cid, state="awaiting_details", pending=conv["outcome"])
             self.store.event(awb, cid, "reopened_by_customer")
             conv = self.store.get_conv(cid)
+        if conv["state"] == "closed" and not p.has("abuse") \
+                and (_new_info(p) or p.has("human", "issue")) and self._closed_by_ai(conv):
+            # only the AI thought it was abuse, and it can be wrong: a real request reopens the chat
+            self.store.update_conv(cid, state="awaiting_details", outcome=None, resolved_at=None)
+            self.store.event(awb, cid, "reopened_after_ai_close")
+            conv = self.store.get_conv(cid)
         if conv["state"] not in OPEN_STATES:
             if conv["state"] in ("resolved", "closed", "handed_to_ops"):
                 return [self._render("closed", conv)]
@@ -237,7 +244,7 @@ class Agent:
         if p.has("abuse"):
             self.store.update_conv(cid, state="closed", pending=None,
                                    outcome={"action": "close_politely"}, resolved_at=_now())
-            self.store.event(awb, cid, "closed_abuse")
+            self.store.event(awb, cid, "closed_abuse", {"by": "ai" if p.source == "llm" else "rules"})
             return [self._render("close_abuse", conv)]
 
         # 3. The customer asks for a person: always allowed, straight to the desk.
@@ -294,6 +301,11 @@ class Agent:
         if misses >= 3:
             return self.escalate(conv, "not_understood", None)
         return [self._render("redirect", conv)]
+
+    def _closed_by_ai(self, conv: dict) -> bool:
+        closes = [e for e in self.store.timeline(conv["awb"])
+                  if e["kind"] == "closed_abuse" and e["conv_id"] == conv["id"]]
+        return bool(closes) and (closes[-1]["detail"] or {}).get("by") == "ai"
 
     def _reschedule(self, conv: dict, p: Parse, pending: Optional[dict]) -> list[str]:
         prev = pending if (pending or {}).get("action") == "reattempt" else {}
@@ -728,6 +740,16 @@ def _needs_llm(p: Parse, conv: dict) -> bool:
         return False  # masking hides house numbers but not street names, so addresses stay here
     # A bare "no" outside a yes/no question ("mujhe ye nahi lena") also needs a closer read.
     return p.intents == {"offtopic"} or (p.intents == {"no"} and conv["state"] == "awaiting_details")
+
+
+_WHO = re.compile(r"\b(who (are|r) (you|u)|who('s| is) (this|it)|(aap|ap|tum|tu|yeh|ye) (log )?(kaun|kon|koun)"
+                  r"|(kaun|kon|koun) (ho|hai|hain|bol|log))\b|कौन (हो|है|हैं|बोल)|(आप|तुम) कौन|யார் (நீ|இது|பேச)|(நீங்கள்|நீங்க|நீ) யார்", re.I)
+
+
+def _asks_who(text: str) -> bool:
+    """A short "who are you?": we introduce ourselves again; the AI has nothing to add (it once
+    read "bhai kaun ho tum" as abuse and closed the chat)."""
+    return len(text.split()) <= 6 and bool(_WHO.search(text))
 
 
 def _slot_unclear(p: Parse, text: str) -> bool:

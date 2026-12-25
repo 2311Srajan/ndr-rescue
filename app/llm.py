@@ -35,6 +35,7 @@ Reply with JSON only, no prose:
  "day_offset": 0-6 or null (days from today, e.g. tomorrow=1, day after tomorrow=2),
  "slot": "morning"|"afternoon"|"evening"|null (null unless the message gives a time or a hint such as breakfast, lunch, after office),
  "language": "en"|"hinglish"|"hi"|"ta"|"bn"|"te"|"kn"|"ml"|"gu"|"mr"|"pa"|"or"}
+"abuse" is only for insults, slurs or threats. Annoyance, slang ("bhai", "yaar") or a blunt question is not abuse.
 Message: """
 
 INTENT_MAP = {"refuse": "dont_want"}
