@@ -167,6 +167,12 @@ def test_desk_needs_sign_in_and_customer_data_is_masked(locked):
     assert "302" not in t["tms"]["address"]["line1"] and t["tms"]["address"]["pincode"].endswith("•••")
     msgs = c.get(f"/api/ops/conversations/{cid}", headers=H).json()["messages"]
     assert not any("Flat 302" in x["text"] or "560038" in x["text"] for x in msgs)
+    # ... in every desk response, not only the TMS card: timeline, feed, outcome
+    for url in (f"/api/ops/shipments/{awb}", f"/api/ops/conversations/{cid}",
+                "/api/ops/conversations", "/api/ops/activity"):
+        body = c.get(url, headers=H).text
+        for secret in ("Flat 302", "Shanti Apartments, Sector 21, SBI", "Flat 302, Shanti", "560038", "56003"):
+            assert secret not in body, (url, secret)
     assert c.post(f"/api/ops/shipments/{awb}/reveal", headers=H, json={"agent": "fatima"}).status_code == 400
     assert c.post(f"/api/ops/shipments/{awb}/reveal", headers=H,
                   json={"agent": "fatima", "reason": "courier can't find the house"}).status_code == 200

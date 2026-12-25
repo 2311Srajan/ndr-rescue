@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from .agent import Agent
 from .llm import make_llm
 from .phone import make_phone
-from .pii import PIIFilter, mask, mask_line
+from .pii import PIIFilter, mask_desk, mask_record
 from .store import Store
 from .tms_client import DelliveryTMS, TMSError
 
@@ -332,7 +332,11 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
             "created_at", "human_takeover", "phone_masked", "customer_name", "call_state",
             "escalated_at", "issue", "why_person", "source")
-    return [{k: r.get(k) for k in keep} for r in rows]
+    return [{**{k: r.get(k) for k in keep}, "outcome": mask_record(r.get("outcome"))} for r in rows]
+
+
+def _masked_events(events: list[dict]) -> list[dict]:
+    return [{**e, "detail": mask_record(e.get("detail"))} for e in events]
 
 
 def _revealed(awb: str) -> bool:
@@ -349,8 +353,10 @@ def ops_get(conv_id: str):
     show = _revealed(c["awb"])
     msgs = store.messages(conv_id)
     if not show:  # house numbers, pincodes and phone numbers hidden until a desk agent reveals them
-        msgs = [{**m, "text": mask(m["text"])} for m in msgs]
-    return {"conversation": c, "messages": msgs, "timeline": store.timeline(c["awb"]),
+        msgs = [{**m, "text": mask_desk(m["text"])} for m in msgs]
+        c = {**c, "pending": mask_record(c.get("pending")), "outcome": mask_record(c.get("outcome"))}
+    tl = store.timeline(c["awb"])
+    return {"conversation": c, "messages": msgs, "timeline": tl if show else _masked_events(tl),
             "pii_revealed": show}
 
 
@@ -408,22 +414,15 @@ def ops_close(conv_id: str, body: HumanBody):
 
 def _mask_tms(tms: dict) -> dict:
     t = dict(tms)
-    ad = dict(t.get("address") or {})
-    if ad.get("line1"):
-        ad["line1"] = mask_line(ad["line1"])
-    if ad.get("landmark"):
-        ad["landmark"] = ad["landmark"][:2] + "•••"
-    if ad.get("pincode"):
-        ad["pincode"] = ad["pincode"][:3] + "•••"
-    t["address"] = ad
-    t["timeline"] = [{**e, "detail": mask(str(e.get("detail") or ""))} for e in t.get("timeline") or []]
+    t["address"] = mask_record(t.get("address") or {})
+    t["timeline"] = [{**e, "detail": mask_desk(str(e.get("detail") or ""))} for e in t.get("timeline") or []]
     return t
 
 
 @app.get("/api/ops/activity", dependencies=[Depends(require_ops)])
 def ops_activity(limit: int = 25):
     """Live feed for the console: the latest events across all shipments."""
-    return store.recent_events(min(limit, 100))
+    return _masked_events(store.recent_events(min(limit, 100)))
 
 
 STAGES = [("failed", "Delivery failed"), ("contacted", "Customer contacted"),
@@ -466,8 +465,9 @@ def ops_shipment(awb: str):
                  "payment link sent" if done["next"] else
                  "waiting for a person" if c["state"] in ("needs_person", "human", "handed_to_ops") else "waiting"),
     }
-    if tms and not _revealed(awb):
-        tms = _mask_tms(tms)
+    if not _revealed(awb):
+        tms = _mask_tms(tms) if tms else tms
+        tl = _masked_events(tl)
     return {"awb": awb, "conversation_id": c["id"], "state": c["state"], "pii_revealed": _revealed(awb),
             "why_person": c.get("why_person"), "issue": c.get("issue"), "desk_note": c.get("desk_note"),
             "stages": [{"key": k, "label": l, "done": done[k], "detail": detail[k]} for k, l in STAGES],

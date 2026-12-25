@@ -47,3 +47,35 @@ def mask_line(line: str) -> str:
         else:
             out.append(w)
     return " ".join(out)
+
+
+# Rupee amounts and ISO dates: not personal, and the desk needs to read them.
+_READABLE = re.compile(r"(₹\s?[\d,]+|\b20\d\d-\d\d-\d\d\b)")
+
+
+def mask_desk(text: str) -> str:
+    """mask(), but amounts and dates stay readable for the desk."""
+    return "".join(part if i % 2 else mask(part) for i, part in enumerate(_READABLE.split(text)))
+
+
+def mask_record(obj):
+    """Mask address fields and free text anywhere in a JSON record (timeline details, outcomes)."""
+    if isinstance(obj, list):
+        return [mask_record(x) for x in obj]
+    if isinstance(obj, str):
+        return mask_desk(obj)
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        if k == "idempotency_key" or not v:
+            out[k] = v
+        elif k == "line1":
+            out[k] = mask_line(str(v))
+        elif k == "landmark":
+            out[k] = str(v)[:2] + "•••"
+        elif k == "pincode":
+            out[k] = str(v)[:3] + "•••"
+        else:
+            out[k] = mask_record(v)
+    return out
