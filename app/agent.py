@@ -179,6 +179,16 @@ class Agent:
                 p = ai
                 self.store.event(awb, conv_id, "understood_by_ai",
                                  {"intent": sorted(ai.intents)[0], "language": ai.language})
+        elif self.llm and _slot_unclear(p, text):
+            # "kal lunch ke time": the rules have the day but not the time. The AI may fill in the
+            # slot and nothing else; the customer still confirms before anything is written.
+            ai = self.llm.enrich(p, text, conv)
+            self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
+                                   llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            if ai is not None and ai.intents == {"reschedule"} and ai.slot:
+                p.slot = ai.slot
+                self.store.event(awb, conv_id, "understood_by_ai",
+                                 {"intent": "slot", "slot": ai.slot, "language": p.language})
         locked_roman = conv.get("lang_locked") and p.language in ("en", "hinglish")
         if p.language and p.language != conv["language"] and not locked_roman \
                 and _should_switch(conv["language"], p.language, text):
@@ -718,6 +728,12 @@ def _needs_llm(p: Parse, conv: dict) -> bool:
         return False  # masking hides house numbers but not street names, so addresses stay here
     # A bare "no" outside a yes/no question ("mujhe ye nahi lena") also needs a closer read.
     return p.intents == {"offtopic"} or (p.intents == {"no"} and conv["state"] == "awaiting_details")
+
+
+def _slot_unclear(p: Parse, text: str) -> bool:
+    """A new day without a slot, in a message long enough to hold a hint ("at breakfast time")."""
+    return (p.intents == {"reschedule"} and not p.slot and not p.address_like
+            and len(text.split()) >= 5)
 
 
 def _lang_from_pref(pref: Optional[str]) -> str:

@@ -26,13 +26,20 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 
 **Live:** https://ndr-rescue-qh5k.onrender.com (3D overview) · desk console at [`/ops`](https://ndr-rescue-qh5k.onrender.com/ops) · design in [ARCHITECTURE.md](ARCHITECTURE.md) · scoping in [docs/discovery.md](docs/discovery.md)
 
+## Test it in 2 minutes
+1. Open the [desk console](https://ndr-rescue-qh5k.onrender.com/ops) and sign in with `rescue-desk-2026`. The first load can take up to a minute on free hosting.
+2. Click **Open blank chat** and write as a customer: `kal shaam ko aa jao`, then `haan`.
+3. Back in the console, open that conversation: the outcome, the timeline and the TMS record are all there, written once.
+4. Click **Play** for harder customers: a wrong pincode, a discount request, abuse, STOP, or someone who wants a person.
+5. The console shows **AI on / AI off**. [`/healthz`](https://ndr-rescue-qh5k.onrender.com/healthz) shows the same as `"llm": true / false`.
+
 ## Test logins
 - **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops. The headline recovery % is measured on customers who replied (on the sandbox nobody answers the poller's chats); reply rate and the share of all NDRs sit next to it, and the **source** filter separates the TMS feed, the test hooks and the demo simulator. Desk password: `rescue-desk-2026` (a demo credential; customer addresses stay masked until an agent clicks **Show full address** and gives a reason, which is logged). Click **Open blank chat** or **Play** to start a customer chat on the built-in test TMS.
 - **Customer chat:** `/chat/<conversation_id>`, linked from the console.
 - **TMS:** any key from `POST /v1/sandbox/tenants` on the sandbox works with the eval hooks. The key `demo` uses the built-in flaky copy of the TMS instead.
 
 ## Where is the AI?
-In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, typos and mixed scripts. Rules read the common phrasings in 12 languages at ₹0 and give the same answer every time (300/300 on the samples). An LLM (Gemini Flash-Lite, `GEMINI_API_KEY`) reads every message the rules can't, and writes a two-line brief for every case handed to a person, so the desk doesn't read the whole chat. It only ever sees masked text, messages that look like an address are never sent to it at all, and it never writes a customer reply: replies are templates, so the agent cannot promise a refund or a discount. The console shows **AI on / AI off**, and each conversation's timeline shows when the AI read a message. Without a key the agent runs on rules alone, and the console says so.
+In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, typos and mixed scripts. Rules read the common phrasings in 12 languages at ₹0 and give the same answer every time (300/300 on the samples). An LLM (Gemini Flash-Lite, `GEMINI_API_KEY`) reads every message the rules can't, fills in the time of day when the rules only found the day ("kal lunch ke time"), and writes a two-line brief for every case handed to a person, so the desk doesn't read the whole chat. It only ever sees masked text, messages that look like an address are never sent to it at all, and it never writes a customer reply: replies are templates, so the agent cannot promise a refund or a discount. The console shows **AI on / AI off**, and each conversation's timeline shows when the AI read a message. Without a key the agent runs on rules alone, and the console says so.
 
 ## If the server restarts
 Render's free plan wipes the local SQLite file on every restart. So, with `APP_SECRET` set, each conversation ID carries the AWB and the TMS key, encrypted and signed (AES-GCM). If an ID comes back after a restart, the agent rebuilds the conversation from the TMS (which already knows what was booked) and carries on: no 404, no second booking, opt-outs kept. The chat history from before the restart is lost and the timeline says so (`recovered_after_restart`). With `DATABASE_URL` (Postgres, e.g. Neon) nothing is lost at all. Render's own free Postgres expires after 30 days, so it isn't used.
@@ -108,11 +115,20 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 | 22 Dec, 79 chats (`holdout`) | 69/79 (87%) | 79/79 |
 | 24 Dec, 64 chats (`blind2`) | 31/64 (48%) | 64/64 |
 | 24 Dec, 60 chats (`blind3`, code frozen first) | **39/60 (65%)** | 60/60 |
+| 25 Dec, 36 chats (`blind4`, indirect wording, no address chats) | **12/36 (33%)** | rules left as they are |
 
 - **65% is the honest number for the rules on casual wording they have never seen.** The "after" column is not a prediction: those sets were used for the fixes. `blind2` and `blind3` were written by the AI coding assistant, which had already seen the code; real customers may do better or worse.
 - **What a miss looks like:** in these runs the agent mostly asked again (and hands over to a person after three misses). One `blind3` address was saved with stray words in line 1. No double writes in any run.
-- **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The LLM's own accuracy has not been measured yet.
+- **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The LLM's own accuracy has not been measured yet; the next section is how to do it.
 - **A serious bug found this way:** "incorrect", "that's not right" and "ठीक नहीं है" contain a yes-word and were read as a yes, so the agent booked what the customer had just rejected. Negation now always wins, the LLM cannot override it, and tests cover it.
+
+### What does the AI add? (`python -m eval.ai_lift`)
+`blind4` holds customers who say what they want indirectly: "office se chhut ke hi mil paunga kal", "my wallet is empty but my bank app works". The rules alone get **12/36**, with 0 double writes and 0 promises: they ask again instead of guessing. They were not tuned to this set.
+
+```bash
+GEMINI_API_KEY=... python -m eval.ai_lift
+```
+This plays the same chats twice, rules only and rules + AI, and prints both scores, what the AI fixed and what it broke. If any AI call fails, it says INCOMPLETE. After the first rules-only run, one gap in the AI step was closed: the AI is now also asked when the rules found the day but not the time, and only its time slot is used. `blind4` was written by the AI coding assistant too.
 
 ## How each requirement is met
 
@@ -159,7 +175,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 197 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 205 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

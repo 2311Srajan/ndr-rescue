@@ -33,7 +33,7 @@ LLM_COST_PER_CALL_INR = float(os.environ.get("LLM_COST_PER_CALL_INR", "0.02"))
 MSG_COST_INR = float(os.environ.get("MSG_COST_INR", "0.12"))  # WhatsApp utility template, approx
 
 
-def run(path: str, flaky: bool = False) -> dict:
+def run(path: str, flaky: bool = False, llm=None) -> dict:
     convs = [json.loads(l) for l in open(path, encoding="utf-8")]
     events = []
     for i, c in enumerate(convs):
@@ -56,7 +56,7 @@ def run(path: str, flaky: bool = False) -> dict:
     brands = json.load(open(os.path.join(os.path.dirname(__file__), "..", "config", "brands.json")))
     agent = Agent(store, tms_for_key, today=lambda: TODAY, brand_config=brands,
                   now=lambda: datetime(TODAY.year, TODAY.month, TODAY.day, 10, tzinfo=timezone(timedelta(hours=5, minutes=30))),
-                  reply_language=os.environ.get("REPLY_LANGUAGE", "auto"))
+                  reply_language=os.environ.get("REPLY_LANGUAGE", "auto"), llm=llm)
     results, per_action = [], collections.defaultdict(lambda: [0, 0])
     lang_ok = lang_total = promise_violations = 0
 
@@ -107,6 +107,7 @@ def run(path: str, flaky: bool = False) -> dict:
         "cost_total_inr": round(cost, 2),
         "cost_per_rescue_inr": round(cost / max(1, rescued), 2),
         "failures": [r for r in results if not r["ok"]][:25],
+        "passed_ids": [r["id"] for r in results if r["ok"]],
         "flaky_tms": flaky,
     }
     os.remove(db)
@@ -169,4 +170,5 @@ if __name__ == "__main__":
     path = args[0] if args else os.path.join(os.path.dirname(__file__), "..", "data",
                                              "sample_conversations.jsonl")
     rep = run(path, flaky="--flaky" in sys.argv)
+    rep.pop("passed_ids")  # used by eval.ai_lift only
     print(json.dumps(rep, indent=2, ensure_ascii=False))

@@ -1,6 +1,7 @@
 """Optional LLM fallback for messages the rules don't understand.
 
-- Only called when the rules return nothing but "offtopic" (about 0 of the 300 samples).
+- Called when the rules return nothing but "offtopic" (about 0 of the 300 samples), or when they
+  found the day but not the time of day (then only the slot is taken from the answer).
 - The text is PII-masked first (phones, pincodes, house numbers, names), so no customer
   phone or address goes to a third-party model, as legal asked.
 - The model only CLASSIFIES (intent, day, slot). It never writes the reply, so it cannot
@@ -32,7 +33,7 @@ Personal details are masked like [PHONE], [PIN], [HOUSE], [NAME].
 Reply with JSON only, no prose:
 {"intent": one of ["reschedule","address","prepaid","refuse","not_ordered","discount","abuse","stop","yes","no","offtopic"],
  "day_offset": 0-6 or null (days from today, e.g. tomorrow=1, day after tomorrow=2),
- "slot": "morning"|"afternoon"|"evening"|null,
+ "slot": "morning"|"afternoon"|"evening"|null (null unless the message gives a time or a hint such as breakfast, lunch, after office),
  "language": "en"|"hinglish"|"hi"|"ta"|"bn"|"te"|"kn"|"ml"|"gu"|"mr"|"pa"|"or"}
 Message: """
 
