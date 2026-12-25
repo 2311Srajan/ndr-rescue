@@ -70,7 +70,7 @@ class LLM:
             raw = self._call(f"Today is {_weekday()} in India.\n" + PROMPT
                              + json.dumps(masked, ensure_ascii=False))
         except Exception as e:
-            log.warning("llm failed: %s", e)
+            log.warning("llm failed: %s", _why(e))
             return None
         self.last_cost_inr = self.cost_per_call_inr
         m = re.search(r"\{.*\}", raw, re.S)
@@ -105,7 +105,7 @@ class LLM:
         try:
             out = self._call(SUMMARY_PROMPT + chat, json_mode=False).strip()
         except Exception as e:
-            log.warning("llm summary failed: %s", e)
+            log.warning("llm summary failed: %s", _why(e))
             return None
         self.last_cost_inr = self.cost_per_call_inr
         return mask(out, names=names)[:400] or None
@@ -138,12 +138,24 @@ class LLM:
         return r.json()["choices"][0]["message"]["content"]
 
 
+def _env_key(name: str) -> str:
+    """An API key without the spaces or line breaks that copy-paste can add around it."""
+    return "".join(os.environ.get(name, "").split())
+
+
+def _why(e: Exception) -> str:
+    """What went wrong, for the log. Never the error text: it can contain the API key."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"HTTP {e.response.status_code}"
+    return type(e).__name__
+
+
 def make_llm() -> Optional[LLM]:
-    if os.environ.get("GEMINI_API_KEY"):
-        return LLM("gemini", os.environ["GEMINI_API_KEY"],
+    if _env_key("GEMINI_API_KEY"):
+        return LLM("gemini", _env_key("GEMINI_API_KEY"),
                    os.environ.get("LLM_MODEL", GEMINI_MODELS[0]))
-    if os.environ.get("OPENAI_API_KEY"):
-        return LLM("openai", os.environ["OPENAI_API_KEY"],
+    if _env_key("OPENAI_API_KEY"):
+        return LLM("openai", _env_key("OPENAI_API_KEY"),
                    os.environ.get("LLM_MODEL", "llama-3.1-8b-instant"),
                    os.environ.get("OPENAI_BASE_URL", "https://api.groq.com/openai/v1"))
     return None
