@@ -41,7 +41,7 @@ def test_the_ai_is_told_why_the_delivery_failed():
 
 
 def test_no_cash_gets_a_closer_look_but_is_never_lost(play):  # noqa: F811
-    msg = "नकद नहीं है, मोबाइल से चुका दूँगा"
+    msg = "नकद नहीं है, खाते से दे दूँगा"
     assert parse(msg).intents == {"no_cash"} and _needs_llm(parse(msg), OPEN)
     assert play(FakeAI(intents={"prepaid"}), msg, "हाँ").shipments["SLOT1"]["payment_mode"].startswith("PREPAID")
     # an unhelpful AI answer changes nothing: we still offer the two options and write nothing

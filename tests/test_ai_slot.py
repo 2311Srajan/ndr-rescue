@@ -55,7 +55,7 @@ def play():
     return go
 
 
-MSG = "kal lunch ke time ghar pe hi hu"
+MSG = "kal bachchon ke aane ke baad ghar pe hi hu"
 
 
 def test_ai_fills_the_slot_and_nothing_is_written_before_yes(play):

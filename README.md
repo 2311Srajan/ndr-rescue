@@ -115,7 +115,7 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 | 22 Dec, 79 chats (`holdout`) | 69/79 (87%) | 79/79 |
 | 24 Dec, 64 chats (`blind2`) | 31/64 (48%) | 64/64 |
 | 24 Dec, 60 chats (`blind3`, code frozen first) | **39/60 (65%)** | 60/60 |
-| 25 Dec, 36 chats (`blind4`, indirect wording, no address chats) | **12/36 (33%)** | rules left as they are |
+| 25 Dec, 36 chats (`blind4`, indirect wording, no address chats) | **12/36 (33%)** | 23/36, after the rules learned everyday words |
 
 - **65% is the honest number for the rules on casual wording they have never seen.** The "after" column is not a prediction: those sets were used for the fixes. `blind2` and `blind3` were written by the AI coding assistant, which had already seen the code; real customers may do better or worse.
 - **What a miss looks like:** in these runs the agent mostly asked again (and hands over to a person after three misses). One `blind3` address was saved with stray words in line 1. No double writes in any run.
@@ -132,6 +132,7 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 
 - **What the first run taught us:** four weak spots, all fixed: a time like "7 ke baad" was taken for part of an address, the AI could overrule a day the rules had right, it wasn't told what we had just asked, and "no cash" hid the second half of a message. `blind4` again after the fixes: 34/36, but that set was used for the fixes, so it is not a prediction.
 - **What still went wrong:** in those two runs 2 of the 3 `blind5` misses had no AI answer because Gemini was busy (HTTP 503 in our logs). The agent asked again and wrote nothing. A busy model is now retried once on the next model; that was added after these runs.
+- **When the AI is off or busy:** the misses then taught the rules everyday words (meal times, office hours, "7 ke baad", "phone se de dunga"). Rules only, `blind4` + `blind5` went from 18/60 to 38/60. A new set, `blind6`, went from 5/22 to 21/22, but it was written with those same kinds of words in mind, so it checks that the change works, not how often customers talk that way. The table above is from before this change.
 - **Limits:** 60 chats is a small sample, one run each, written by the AI coding assistant. For the live run, weekday names in 4 `blind4` chats were moved so they fell inside the 3-day window.
 
 To repeat it with your own key (`blind4`, on the harness's own calendar): `GEMINI_API_KEY=... python -m eval.ai_lift`
@@ -181,7 +182,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 232 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 245 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

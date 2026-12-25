@@ -93,12 +93,15 @@ DONT_WANT = ['return to seller', 'return to sender', 'nahi lena', 'nhi lena', '�
              "nahi chahiye", "wapas le", "nhi chahiye",
              "नहीं चाहिए", "वापस ले", "रद्द",
              "வேண்டாம்", "திருப்பி அனுப்", "ரத்து"]
-PREPAID = ['scanner', 'pay in advance', 'paid in advance', 'payment be made in advance', 'advance payment',
+PREPAID = ['bank transfer', 'bank app', 'pay from my phone', 'phone se de', 'phone se kar', 'phone se bhej',
+        'mobile se de', 'mobile se kar', 'mobile se bhej', 'mobile se pay', 'phone se pay',
+        'मोबाइल से भेज', 'मोबाइल से दे', 'मोबाइल से कर', 'मोबाइल से चुका', 'फोन से भेज', 'फ़ोन से भेज', 'फोन से कर', 'फ़ोन से कर',
+        'scanner', 'pay in advance', 'paid in advance', 'payment be made in advance', 'advance payment',
         'pay digitally', 'digital payment', 'digitally', 'scan and pay', 'scan karke', 'google pay', 'link bhej', 'payment ka link', 'phone pe kar', 'phone pe se', 'यूपीआई', 'लिंक भेज', 'ಯುಪಿಐ',
         "ਆਨਲਾਈਨ", "ଅନଲାଇନ", "অনলাইন", "అన్\u200cలైన్", "ఆన్\u200cలైన్", "ಆನ್\u200cಲೈನ್", "ഓൺലൈൻ", "ઓનલાઇન", "ઓનલાઈન", "qr code", "qr", "online", "pay via", "pay through", "pay using", "pay by card", "by card", "pay by upi", "net banking", "netbanking", "pay online", "online pay", "upi", "payment link", "pay now", "prepaid",
            "gpay", "phonepe", "paytm", "card se", "online payment",
            "ऑनलाइन", "भुगतान", "யுபிஐ", "ஆன்லைனில்", "ஆன்லைன்"]
-NO_CASH = ["টাকা নেই", "డబ్బు లేదు", "ಹಣ ಇಲ್ಲ", "പണമില്ല", "പണം ഇല്ല", "પૈસા નથી", "no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
+NO_CASH = ["cash khatam", "paise khatam", "कैश नहीं", "টাকা নেই", "డబ్బు లేదు", "ಹಣ ಇಲ್ಲ", "പണമില്ല", "പണം ഇല്ല", "પૈસા નથી", "no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
            "नकद नहीं", "पैसे नहीं", "பணம் இல்லை"]
 YES = ['that works', 'works for me', 'absolutely', 'bilkul', 'bilkool', 'pakka', 'definitely', 'of course', 'sounds good', 'great', 'exactly', 'go ahead', 'thik', 'बिल्कुल', 'पक्का', 'ಸರಿ',
         "y", "yup", "yeah", "aamaa", "aama", "aamam", "seri", "sari", "हो", "होय", "बरोबर", "ठीक आहे", "ਹਾਂ", "ਠੀਕ ਹੈ", "ਸਹੀ", "ହଁ", "ଠିକ୍", "ଠିକ ଅଛି", "হ্যাঁ", "হাঁ", "ঠিক আছে", "ঠিক", "అవును", "సరే", "ఓకే", "ಹೌದು", "ಸರಿ", "ಓಕೆ", "അതെ", "ശരി", "ഓക്കേ", "હા", "બરાબર", "ઓકે", "yep", "yup", "yeah", "ya", "yah", "okk", "k", "done", "confirmed", "perfect", "fine",
@@ -142,6 +145,14 @@ SLOT_PHRASES = [
     ("രാവിലെ", "morning"), ("ഉച്ച", "afternoon"), ("വൈകുന്നേരം", "evening"), ("വൈകിട്ട്", "evening"),
     ("સવાર", "morning"), ("બપોર", "afternoon"), ("સાંજ", "evening"),
     ("kaalai", "morning"), ("kalaila", "morning"), ("kaalaila", "morning"), ("madhiyam", "afternoon"),
+    # meal times and working hours
+    ("breakfast", "morning"), ("nashta", "morning"), ("nashte", "morning"), ("naashta", "morning"),
+    ("नाश्त", "morning"), ("dawn", "morning"), ("lunch", "afternoon"), ("लंच", "afternoon"),
+    ("dinner", "evening"), ("डिनर", "evening"), ("sunset", "evening"), ("after work", "evening"),
+    ("back from work", "evening"), ("home from work", "evening"), ("finish work", "evening"),
+    ("office se aa", "evening"), ("office se aane", "evening"), ("office se laut", "evening"),
+    ("office se chhut", "evening"), ("ऑफिस से आ", "evening"), ("ऑफिस से लौट", "evening"),
+    ("दफ्तर से आ", "evening"), ("दफ्तर से लौट", "evening"),
     ("evng", "evening"), ("eveng", "evening"), ("evning", "evening"), ("eve", "evening"),
     ("mrng", "morning"), ("morng", "morning"), ("mrning", "morning"), ("aftn", "afternoon"),
     ("noon", "afternoon"),
@@ -412,11 +423,15 @@ CLOCK = re.compile(r"(\d{1,2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.|baje|बजे|
 
 # "after 6", "before 12", "around 11": no am/pm, so read it as a delivery hour.
 ISH = re.compile(r"(?<!\d)(\d{1,2})\s?-?ish(?![a-z])")
-BARE_CLOCK = re.compile(r"(?<![a-z])(after|before|by|around|till|until|say|at)\s+(\d{1,2})(?![\d/,])(?!\s*(?:days?|din|st|nd|rd|th))")
+BARE_CLOCK = re.compile(r"(?<![a-z])(after|post|before|by|around|till|until|say|at)\s+(\d{1,2})(?![\d/,])(?!\s*(?:days?|din|st|nd|rd|th))")
+
+
+# "7 ke baad", "2 ke aaspaas", "6 tak": Hinglish and Hindi put the word after the hour
+HOUR_FIRST = re.compile(r"(?<![\w/-])(\d{1,2})\s*(?:ke baad|ke aas ?paas|tak(?![a-z])|के बाद|के आसपास|तक)")
 
 
 def _slot_from_clock(t: str) -> Optional[str]:
-    t = ISH.sub(r"around \1", t)
+    t = HOUR_FIRST.sub(r"after \1 ", ISH.sub(r"around \1", t))
     m = CLOCK.search(t)
     if not m:
         b = BARE_CLOCK.search(t)

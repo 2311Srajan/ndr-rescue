@@ -15,8 +15,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: OPS_TOKEN
-        sync: false
+      - key: OPS_TOKEN  # public demo credential, printed in the README on purpose
+        value: rescue-desk-2026
       - key: APP_SECRET
         generateValue: true
       - key: DATABASE_URL
