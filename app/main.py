@@ -455,17 +455,23 @@ def ops_shipment(awb: str):
         "replied": bool(c["last_customer_at"]),
         "outcome": c["state"] == "resolved" or bool(outcome),
         "tms": "tms_write_ok" in kinds,
-        "next": bool(nxt) or status in ("RTO_CONFIRMED",) or str((tms or {}).get("payment_mode", "")).startswith("PREPAID"),
+        "next": bool(nxt) or status in ("RTO_CONFIRMED",) or str((tms or {}).get("payment_mode", "")).startswith("PREPAID")
+        or (outcome == "address_update" and "tms_write_ok" in kinds),
     }
     detail = {
         "failed": f"{c['reason_code'].replace('_', ' ').lower()}",
         "contacted": f"{c['msgs_sent'] or 0} messages" + (f" · voice call {c['call_state']}" if c.get("call_state") else ""),
         "replied": "yes" if c["last_customer_at"] else "not yet",
         "outcome": (outcome or "").replace("_", " ") or c["state"].replace("_", " "),
-        "tms": status or ("TMS unreachable" if tms_error else "no change yet"),
+        "tms": ("address updated" if outcome == "address_update" and status == "NDR" and "tms_write_ok" in kinds else
+                "prepaid, payment pending" if (tms or {}).get("payment_mode") == "PREPAID_PENDING" else None)
+               or status or ("TMS unreachable" if tms_error else "no change yet"),
         "next": (f"re-attempt {nxt['date']} {nxt['slot']}" if nxt else
                  "return to seller" if status == "RTO_CONFIRMED" else
+                 "courier goes to the new address" if outcome == "address_update" and done["next"] else
                  "payment link sent" if done["next"] else
+                 "no more messages" if c["state"] == "opted_out" else
+                 "chat closed, support line shared" if c["state"] == "closed" else
                  "waiting for a person" if c["state"] in ("needs_person", "human", "handed_to_ops") else "waiting"),
     }
     if not _revealed(awb):

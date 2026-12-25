@@ -302,6 +302,8 @@ def formal(text: str, lang: str, name: str) -> str:
 
 
 # ---- extra languages (bn, te, kn, ml, gu), merged into the tables above ----
+import re as _re  # noqa: E402
+
 from . import templates_extra as _x  # noqa: E402
 from . import templates_extra2 as _x2  # noqa: E402
 
@@ -322,3 +324,8 @@ for _mod in (_x2,):
     AND.update(_mod.AND)
     WEEKDAY_NAMES.update(_mod.WEEKDAY_NAMES)
     MONTHS.update(_mod.MONTHS)
+
+# "Yes, I still want it" after a refusal: the opening question without its greeting and its
+# "we couldn't reach you" line (the first two sentences in every language).
+T["ask_when"] = {_l: _re.split(r"(?<=[.।])\s+", _t, maxsplit=2)[2]
+                 for _l, _t in T["open_CUSTOMER_NOT_REACHABLE"].items()}

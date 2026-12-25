@@ -49,8 +49,8 @@ def mask_line(line: str) -> str:
     return " ".join(out)
 
 
-# Rupee amounts and ISO dates: not personal, and the desk needs to read them.
-_READABLE = re.compile(r"(₹\s?[\d,]+|\b20\d\d-\d\d-\d\d\b)")
+# Rupee amounts, ISO dates and toll-free support lines: not personal, and the desk needs to read them.
+_READABLE = re.compile(r"(₹\s?[\d,]+|\b1800-\d{3}-\d{3,4}\b|\b20\d\d-\d\d-\d\d\b)")
 
 
 def mask_desk(text: str) -> str:

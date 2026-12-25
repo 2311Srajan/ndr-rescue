@@ -297,7 +297,7 @@ class Agent:
         if p.has("discount"):
             return [self._render("no_promise", conv)]
         if p.has("yes") and conv["reason_code"] == "CUSTOMER_REFUSED":
-            return [self._render("open_CUSTOMER_NOT_REACHABLE", conv)]
+            return [self._render("ask_when", conv)]
         # Not understood: steer back twice, then a person takes over.
         misses = (conv.get("misses") or 0) + 1
         self.store.update_conv(cid, misses=misses)
