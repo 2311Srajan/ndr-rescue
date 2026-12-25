@@ -5,11 +5,16 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app import templates as tpl
 from app.pii import mask_desk
+from app.store import Store
 
 
 @pytest.fixture(autouse=True)
-def _open_desk(monkeypatch):
+def _own_desk(monkeypatch, tmp_path):
+    """No password, and a database of its own: other tests drop the shared Postgres tables."""
+    db = Store(str(tmp_path / "desk.db"), url="")
     monkeypatch.setattr(main, "OPS_TOKEN", "")
+    monkeypatch.setattr(main, "store", db)
+    monkeypatch.setattr(main.agent, "store", db)
 
 
 LANGS = set(tpl.T["open_CUSTOMER_NOT_REACHABLE"])
