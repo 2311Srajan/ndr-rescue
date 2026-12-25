@@ -209,6 +209,7 @@ LANDMARK_PATTERNS = [
 ]
 # "post 6", "by 7", "7 ke baad", "2 ke aaspaas", "6 tak": a number that ends its clause is a time
 TIME_ONLY = re.compile(r"(?<![a-z])(?:after|post|by|till|until|around|before)\s+\d{1,2}(?![\w/-])(?=\s*(?:[.!?,]|$))"
+                       r"|(?<![\w-])\d{1,2}\s*tak(?![a-z])"
                        r"|(?<![\w-])\d{1,2}\s*(?:ke baad|ke aas ?paas|baje|tak|se pehle|के बाद|बजे|தாண்டி|மணி)"
                        r"(?=\s*(?:[.!?,]|$|ke|tak|aa|de|hi|के|तक))", re.I)
 PIN_RE = re.compile(r"(?<!\d)(\d{5,7})(?!\d)")

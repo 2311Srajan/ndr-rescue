@@ -134,9 +134,14 @@ class LLM:
             if json_mode:
                 cfg["responseMimeType"] = "application/json"
             # key in a header, never in the URL: URLs end up in error messages and logs
-            r = self.http.post(url, headers={"x-goog-api-key": self.key},
-                               json={"contents": [{"parts": [{"text": prompt}]}],
-                                          "generationConfig": cfg})
+            body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": cfg}
+            r = self.http.post(url, headers={"x-goog-api-key": self.key}, json=body)
+            if (r.status_code == 429 or r.status_code >= 500) and self.model in GEMINI_MODELS[:-1]:
+                # busy or over its limit: ask the next model for this one message, then go back
+                spare = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]
+                log.warning("gemini HTTP %s, asking %s instead", r.status_code, spare)
+                r = self.http.post(url.replace(self.model, spare),
+                                   headers={"x-goog-api-key": self.key}, json=body)
             if r.status_code == 404 and self.model in GEMINI_MODELS[:-1]:
                 self.model = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]
                 log.warning("gemini model retired, switching to %s", self.model)

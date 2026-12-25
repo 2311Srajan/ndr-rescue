@@ -119,16 +119,22 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 
 - **65% is the honest number for the rules on casual wording they have never seen.** The "after" column is not a prediction: those sets were used for the fixes. `blind2` and `blind3` were written by the AI coding assistant, which had already seen the code; real customers may do better or worse.
 - **What a miss looks like:** in these runs the agent mostly asked again (and hands over to a person after three misses). One `blind3` address was saved with stray words in line 1. No double writes in any run.
-- **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The LLM's own accuracy has not been measured yet; the next section is how to do it.
+- **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The next section measures what that step adds.
 - **A serious bug found this way:** "incorrect", "that's not right" and "ठीक नहीं है" contain a yes-word and were read as a yes, so the agent booked what the customer had just rejected. Negation now always wins, the LLM cannot override it, and tests cover it.
 
-### What does the AI add? (`python -m eval.ai_lift`)
-`blind4` holds customers who say what they want indirectly: "office se chhut ke hi mil paunga kal", "my wallet is empty but my bank app works". The rules alone get **12/36**, with 0 double writes and 0 promises: they ask again instead of guessing. They were not tuned to this set.
+### What does the AI add? (measured on the live app, 25 Dec)
+`blind4` and `blind5` hold customers who say what they want indirectly: "office se chhut ke hi mil paunga kal", "my wallet is empty but my bank app works". We played them through the live app's eval hooks (Gemini Flash-Lite, the built-in flaky TMS) and compared the TMS record with the right answer.
 
-```bash
-GEMINI_API_KEY=... python -m eval.ai_lift
-```
-This plays the same chats twice, rules only and rules + AI, and prints both scores, what the AI fixed and what it broke. If any AI call fails, it says INCOMPLETE. After the first rules-only run, one gap in the AI step was closed: the AI is now also asked when the rules found the day but not the time, and only its time slot is used. `blind4` was written by the AI coding assistant too.
+| Chats never seen before | Rules only | Rules + AI | Double writes |
+|---|---|---|---|
+| `blind4`, 36 chats | 12/36 (33%) | **30/36 (83%)** | 0 |
+| `blind5`, 24 chats, written before the fixes below | 6/24 (25%) | **21/24 (88%)** | 0 |
+
+- **What the first run taught us:** four weak spots, all fixed: a time like "7 ke baad" was taken for part of an address, the AI could overrule a day the rules had right, it wasn't told what we had just asked, and "no cash" hid the second half of a message. `blind4` again after the fixes: 34/36, but that set was used for the fixes, so it is not a prediction.
+- **What still went wrong:** in those two runs 2 of the 3 `blind5` misses had no AI answer because Gemini was busy (HTTP 503 in our logs). The agent asked again and wrote nothing. A busy model is now retried once on the next model; that was added after these runs.
+- **Limits:** 60 chats is a small sample, one run each, written by the AI coding assistant. For the live run, weekday names in 4 `blind4` chats were moved so they fell inside the 3-day window.
+
+To repeat it with your own key (`blind4`, on the harness's own calendar): `GEMINI_API_KEY=... python -m eval.ai_lift`
 
 ## How each requirement is met
 
@@ -175,7 +181,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 225 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 228 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

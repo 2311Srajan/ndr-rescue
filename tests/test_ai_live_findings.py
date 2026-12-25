@@ -48,3 +48,32 @@ def test_no_cash_gets_a_closer_look_but_is_never_lost(play):  # noqa: F811
     for bad in ("offtopic", "abuse", "stop", "yes"):
         s = play(FakeAI(intents={bad}), msg).shipments["SLOT1"]
         assert s["payment_mode"] == "COD" and not s["opted_out"], bad
+
+
+def test_a_busy_model_is_retried_once_on_the_next_model():
+    import httpx
+    for code in (503, 429):
+        used = []
+
+        def handler(req):
+            used.append(str(req.url).split("/models/")[1].split(":")[0])
+            if len(used) == 1:
+                return httpx.Response(code)
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"intent": "prepaid"}'}]}}]})
+        m = LLM("gemini", "k", "gemini-3.5-flash-lite")
+        m.http = httpx.Client(transport=httpx.MockTransport(handler))
+        assert m.enrich(Parse(intents={"offtopic"}), "zzz", {}).intents == {"prepaid"}
+        assert used == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+        assert m.model == "gemini-3.5-flash-lite"  # back to the first choice next time
+
+
+def test_a_model_that_stays_busy_falls_back_to_the_rules():
+    import httpx
+    used = []
+    m = LLM("gemini", "k", "gemini-3.5-flash-lite")
+    m.http = httpx.Client(transport=httpx.MockTransport(lambda r: used.append(1) or httpx.Response(503)))
+    assert m.enrich(Parse(intents={"offtopic"}), "zzz", {}) is None and len(used) == 2
+
+
+def test_until_a_time_is_not_an_address():
+    assert not parse("kal college se laut ke, 6 tak pahunch jaunga").address_like
