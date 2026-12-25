@@ -176,6 +176,9 @@ class Agent:
             ai = self.llm.enrich(p, text, conv)
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            if ai is not None and p.has("no_cash") and not (
+                    ai.has("prepaid", "dont_want", "discount") or (ai.has("reschedule") and _new_info(ai))):
+                ai = None  # we did read "no cash"; an answer that adds nothing must not hide it
             if ai is not None:
                 p = ai
                 self.store.event(awb, conv_id, "understood_by_ai",
@@ -739,7 +742,8 @@ def _needs_llm(p: Parse, conv: dict) -> bool:
     if p.address_like:
         return False  # masking hides house numbers but not street names, so addresses stay here
     # A bare "no" outside a yes/no question ("mujhe ye nahi lena") also needs a closer read.
-    return p.intents == {"offtopic"} or (p.intents == {"no"} and conv["state"] == "awaiting_details")
+    # So does "no cash", which often comes with a second half ("... phone se de dunga").
+    return p.intents in ({"offtopic"}, {"no_cash"}) or (p.intents == {"no"} and conv["state"] == "awaiting_details")
 
 
 _WHO = re.compile(r"\b(who (are|r) (you|u)|who('s| is) (this|it)|(aap|ap|tum|tu|yeh|ye) (log )?(kaun|kon|koun)"

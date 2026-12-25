@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from typing import Any, Optional
+
+log = logging.getLogger("store")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -73,9 +76,24 @@ class _Result:
         return iter(self.rows)
 
 
+def clean_url(raw: str) -> str:
+    """The postgres:// part of whatever was pasted: line breaks, quotes, "psql '...'" and all."""
+    m = re.search(r"postgres(?:ql)?://[^\s'\"]+", raw or "")
+    return m.group(0) if m else ""
+
+
+def open_store(path: str) -> "Store":
+    """Postgres when DATABASE_URL works; otherwise SQLite with a warning, so the site stays up."""
+    try:
+        return Store(path)
+    except Exception as e:  # never log the error text: it can hold the host, user or password
+        log.warning("DATABASE_URL is set but Postgres did not open (%s); using SQLite", type(e).__name__)
+        return Store(path, url="")
+
+
 class Store:
     def __init__(self, path: str = "ndr.db", url: Optional[str] = None):
-        url = url if url is not None else os.environ.get("DATABASE_URL", "")
+        url = url if url is not None else clean_url(os.environ.get("DATABASE_URL", ""))
         self.pg = url.startswith(("postgres://", "postgresql://"))
         self.lock = threading.RLock()
         if self.pg:
@@ -83,7 +101,7 @@ class Store:
             from psycopg.rows import dict_row
             self._psycopg = psycopg
             self._url, self._dict_row = url, dict_row
-            self.db = psycopg.connect(url, row_factory=dict_row, autocommit=True)
+            self.db = psycopg.connect(url, row_factory=dict_row, autocommit=True, connect_timeout=15)
             for stmt in [x for x in _pg_schema(SCHEMA).split(";") if x.strip()]:
                 self.db.execute(stmt)
             for col in NEW_COLUMNS:  # columns added after the first deploy

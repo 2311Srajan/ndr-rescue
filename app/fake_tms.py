@@ -119,25 +119,9 @@ class FakeTMS:
                 return _err(422, "BAD_DATE", f"date must be between {lo} and {hi}, not Sunday")
             if body.get("slot") not in ("morning", "afternoon", "evening"):
                 return _err(422, "BAD_SLOT", "slot must be morning, afternoon or evening")
-            s["next_attempt"] = {"date": body["date"], "slot": body["slot"]}
-            s["status"] = "REATTEMPT_SCHEDULED"
-            s["timeline"].append({"at": at, "event": "REATTEMPT_SCHEDULED",
-                                  "detail": f"{body['date']} {body['slot']}"})
-        elif kind == "address":
-            if body.get("pincode") not in self.serviceable:
-                return _err(422, "NOT_SERVICEABLE", "We do not deliver to this pincode")
-            s["address"] = {k: body.get(k) for k in ("line1", "landmark", "city", "pincode")}
-            s["timeline"].append({"at": at, "event": "ADDRESS_UPDATED", "detail": body.get("pincode")})
-        elif kind == "payment-mode":
-            s["payment_mode"] = "PREPAID_PENDING"
-            s["payment_link"] = f"https://pay.dellivery.example/{awb}"
-            s["timeline"].append({"at": at, "event": "PAYMENT_LINK_SENT", "detail": "prepaid"})
-        elif kind == "rto":
-            s["status"] = "RTO_CONFIRMED"
-            s["timeline"].append({"at": at, "event": "RTO_CONFIRMED", "detail": body.get("reason")})
-        elif kind == "opt-out":
-            s["opted_out"] = True
-            s["timeline"].append({"at": at, "event": "CUSTOMER_OPTED_OUT", "detail": None})
+        elif kind == "address" and body.get("pincode") not in self.serviceable:
+            return _err(422, "NOT_SERVICEABLE", "We do not deliver to this pincode")
+        self._apply(s, kind, body, at)
         self.writes.append({"awb": awb, "kind": kind, **body})
         result = {k: s[k] for k in ("awb", "status", "next_attempt", "address", "payment_mode",
                                     "payment_link", "opted_out")}
@@ -146,3 +130,40 @@ class FakeTMS:
         if self.lose_write_rate and self.rng.random() < self.lose_write_rate:
             return _err(504, "GATEWAY_TIMEOUT", "upstream timed out")  # the write landed anyway
         return httpx.Response(200, json=result)
+
+    @staticmethod
+    def _apply(s: dict, kind: str, body: dict, at: str) -> None:
+        if kind == "reattempt":
+            s["next_attempt"] = {"date": body["date"], "slot": body["slot"]}
+            s["status"] = "REATTEMPT_SCHEDULED"
+            s["timeline"].append({"at": at, "event": "REATTEMPT_SCHEDULED",
+                                  "detail": f"{body['date']} {body['slot']}"})
+        elif kind == "address":
+            s["address"] = {k: body.get(k) for k in ("line1", "landmark", "city", "pincode")}
+            s["timeline"].append({"at": at, "event": "ADDRESS_UPDATED", "detail": body.get("pincode")})
+        elif kind == "payment-mode":
+            s["payment_mode"] = "PREPAID_PENDING"
+            s["payment_link"] = f"https://pay.dellivery.example/{s['awb']}"
+            s["timeline"].append({"at": at, "event": "PAYMENT_LINK_SENT", "detail": "prepaid"})
+        elif kind == "rto":
+            s["status"] = "RTO_CONFIRMED"
+            s["timeline"].append({"at": at, "event": "RTO_CONFIRMED", "detail": body.get("reason")})
+        elif kind == "opt-out":
+            s["opted_out"] = True
+            s["timeline"].append({"at": at, "event": "CUSTOMER_OPTED_OUT", "detail": None})
+
+    def restore(self, awb: str, events: list[dict]) -> None:
+        """Replay the confirmed writes of a saved conversation. This TMS lives in memory, so without
+        this a restart would show finished demo chats beside an untouched shipment."""
+        kinds = {"reschedule": "reattempt", "update_address": "address",
+                 "convert_to_prepaid": "payment-mode", "mark_rto": "rto"}
+        s, last = self.shipments.get(awb), None
+        for e in events if s else []:
+            d = e.get("detail") or {}
+            if e["kind"] == "tms_write_attempt" and d.get("action") in kinds:
+                last = d
+            elif e["kind"] == "tms_write_ok" and last and d.get("action") == last["action"]:
+                self._apply(s, kinds[last["action"]], last.get("payload") or {}, e["ts"])
+                last = None
+            elif e["kind"] == "tms_opt_out":
+                self._apply(s, "opt-out", {}, e["ts"])

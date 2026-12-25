@@ -38,6 +38,15 @@ Reply with JSON only, no prose:
 "abuse" is only for insults, slurs or threats. Annoyance, slang ("bhai", "yaar") or a blunt question is not abuse.
 Message: """
 
+# What we had just asked, so "I'll do it from my phone" is read as paying. No customer data in it.
+SITUATION = {
+    "COD_NOT_READY": "We had just told them the cash was not ready and asked: pay online, or a new delivery time?\n",
+    "CUSTOMER_REFUSED": "They had refused the parcel at the door. We had just asked: do you still want it, "
+                        "or should we return it?\n",
+    "CUSTOMER_NOT_REACHABLE": "We had just asked on which day and at what time to deliver again.\n",
+    "FUTURE_DELIVERY_REQUESTED": "We had just asked on which day and at what time to deliver again.\n",
+}
+
 INTENT_MAP = {"refuse": "dont_want"}
 
 # Stable Flash-Lite models listed by Google (checked Dec 2026). If the first is retired
@@ -68,7 +77,8 @@ class LLM:
         self.last_cost_inr = 0.0
         masked = mask(text, names=(conv.get("customer_name") or "",))
         try:
-            raw = self._call(f"Today is {_weekday()} in India.\n" + PROMPT
+            raw = self._call(f"Today is {_weekday()} in India.\n" + PROMPT.replace(
+                                 "Message: ", SITUATION.get(conv.get("reason_code"), "") + "Message: ")
                              + json.dumps(masked, ensure_ascii=False))
         except Exception as e:
             log.warning("llm failed: %s", _why(e))
@@ -91,7 +101,9 @@ class LLM:
         out = Parse(language=p.language or d.get("language"), intents={intent}, source="llm",
                     line1=p.line1, landmark=p.landmark, pincode=p.pincode)
         if intent == "reschedule":
-            out.day_offset = d.get("day_offset") if isinstance(d.get("day_offset"), int) else p.day_offset
+            # a day the rules read ("kal") is certain; the AI only fills in a missing one
+            out.day_offset = p.day_offset if p.day_offset is not None else (
+                d.get("day_offset") if isinstance(d.get("day_offset"), int) else None)
             out.slot = d.get("slot") if d.get("slot") in ("morning", "afternoon", "evening") else p.slot
         if intent == "address" and not (p.line1 or p.pincode):
             out.intents = {"offtopic"}  # address details must come from the rules, never the LLM

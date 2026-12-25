@@ -21,7 +21,7 @@ from .agent import Agent
 from .llm import make_llm
 from .phone import make_phone
 from .pii import PIIFilter, mask_desk, mask_record
-from .store import Store
+from .store import open_store
 from .tms_client import DelliveryTMS, TMSError
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
@@ -38,7 +38,7 @@ HANDOFF_MIN = float(os.environ.get("HANDOFF_MINUTES", "120"))
 CALL_MIN = float(os.environ.get("CALL_AFTER_MINUTES", "15"))  # after the reminder; 0 = never call
 STATIC = Path(__file__).parent / "static"
 
-store = Store(os.environ.get("DB_PATH", "ndr.db"))
+store = open_store(os.environ.get("DB_PATH", "ndr.db"))
 _clients: dict[str, DelliveryTMS] = {}
 _clients_lock = threading.Lock()
 
@@ -54,6 +54,9 @@ _events = [_json.loads(l) for l in open(Path(__file__).parent.parent / "data" / 
 _fake = FakeTMS(_events, error_rate=float(os.environ.get("FAKE_ERROR_RATE", "0.1")),
                 lose_write_rate=float(os.environ.get("FAKE_LOSE_WRITE_RATE", "0.2")))
 DEMO_KEY = "demo"
+for _c in store.all_convs() if store.pg else []:
+    if _c.get("tms_key") == DEMO_KEY or os.environ.get("FAKE_TMS") == "1":
+        _fake.restore(_c["awb"], [e for e in store.timeline(_c["awb"]) if e["conv_id"] == _c["id"]])
 
 
 def tms_for_key(key: str) -> DelliveryTMS:
@@ -670,4 +673,5 @@ def _start_workers():
 @app.get("/healthz")
 def health():
     return {"ok": True, "eval_hooks": EVAL_HOOKS, "llm": agent.llm is not None,
+            "db": "postgres" if store.pg else "sqlite",
             "time": datetime.now(timezone.utc).isoformat()}

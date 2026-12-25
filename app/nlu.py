@@ -207,6 +207,10 @@ LANDMARK_PATTERNS = [
     re.compile(r"\b(?:opposite|opp\.?)\s+([^,]+?)(?:,|$)", re.I),
     re.compile(r"\bbehind\s+([^,]+?)(?:,|$)", re.I),
 ]
+# "post 6", "by 7", "7 ke baad", "2 ke aaspaas", "6 tak": a number that ends its clause is a time
+TIME_ONLY = re.compile(r"(?<![a-z])(?:after|post|by|till|until|around|before)\s+\d{1,2}(?![\w/-])(?=\s*(?:[.!?,]|$))"
+                       r"|(?<![\w-])\d{1,2}\s*(?:ke baad|ke aas ?paas|baje|tak|se pehle|के बाद|बजे|தாண்டி|மணி)"
+                       r"(?=\s*(?:[.!?,]|$|ke|tak|aa|de|hi|के|तक))", re.I)
 PIN_RE = re.compile(r"(?<!\d)(\d{5,7})(?!\d)")
 
 
@@ -362,7 +366,8 @@ def parse(text: str) -> Parse:
         n = next(g for g in m.groups() if g)
         p.day_offset = _NUM.get(n) or int(n)
     looks_like_address = bool(PIN_RE.search(raw)) or _contains(t, ADDRESS_HINTS)
-    p.address_like = looks_like_address or ("," in raw and bool(re.search(r"\d", raw)))
+    # a comma and a number may be a house number, unless every number is a time ("kal, 7 ke baad")
+    p.address_like = looks_like_address or ("," in raw and bool(re.search(r"\d", TIME_ONLY.sub(" ", raw))))
     if p.day_offset is None and p.weekday is None and not looks_like_address:
         p.month_day = _month_day(t)
     if p.day_offset is None and _contains(t, ["next week", "agle hafte", "अगले हफ्ते", "அடுத்த வாரம்"]):
