@@ -158,7 +158,7 @@ async function metrics(){
     const m = await (await fetch("/api/public/metrics")).json();
     document.getElementById("m-ndrs").textContent = m.ndrs;
     document.getElementById("m-rescued").textContent = `${m.rescued} (${m.rescued_pct}%)`;
-    document.getElementById("m-cost").textContent = "₹" + m.cost_inr_per_rescue_replied;
+    document.getElementById("m-cost").textContent = m.cost_inr_per_rescue_replied == null ? "–" : "₹" + m.cost_inr_per_rescue_replied;
     document.getElementById("m-live").textContent = "Updated " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
   } catch { document.getElementById("m-live").textContent = "Live numbers unavailable"; }
 }

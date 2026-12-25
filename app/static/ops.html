@@ -170,7 +170,7 @@ async function kpis(){
     [m.waiting_for_person ? "alert" : "", m.waiting_for_person, "Waiting for a person" + (m.waiting_for_person ? ` · longest ${Math.round(m.longest_wait_minutes)} min` : "")],
     ["", m.median_minutes_to_resolve == null ? "–" : m.median_minutes_to_resolve + " min", "Median time to resolve"],
     ["", `${m.voice_answered}/${m.voice_calls}`, "Voice calls answered" + (m.voice_skipped ? ` · ${m.voice_skipped} not rung (chat closed)` : "")],
-    ["", "₹" + m.cost_inr_per_rescue_replied, `Cost per recovery · ₹${m.cost_inr_total} spent in all`]];
+    ["", m.cost_inr_per_rescue_replied == null ? "–" : "₹" + m.cost_inr_per_rescue_replied, `Cost per recovery · ₹${m.cost_inr_total} spent in all`]];
   $("kpis").innerHTML = k.map(([c, v, l]) => `<div class="kpi ${c}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
 }
 async function feed(){

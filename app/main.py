@@ -559,8 +559,8 @@ def metrics(convs: list[dict]) -> dict:
         "voice_skipped": sum(1 for c in convs if c.get("call_state") == "skipped"),
         "voice_answered": sum(1 for c in convs if c.get("call_state") in ("active", "ended")),
         "cost_inr_total": round(cost, 2),
-        "cost_inr_per_rescue": round(cost / max(1, len(rescued)), 2),
-        "cost_inr_per_rescue_replied": round(spend(replied) / max(1, len(rescued)), 2),
+        "cost_inr_per_rescue": round(cost / len(rescued), 2) if rescued else None,
+        "cost_inr_per_rescue_replied": round(spend(replied) / len(rescued), 2) if rescued else None,
     }
 
 
