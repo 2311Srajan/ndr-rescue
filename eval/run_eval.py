@@ -47,7 +47,7 @@ def run(path: str, flaky: bool = False, llm=None) -> dict:
     fake = FakeTMS(events, error_rate=0.15 if flaky else 0.0,
                    lose_write_rate=0.3 if flaky else 0.0, today=TODAY)
     db = tempfile.mktemp(suffix=".db")
-    store = Store(db)
+    store = Store(db, url="")  # always its own SQLite file, never the DATABASE_URL database
 
     def tms_for_key(_k):
         return DelliveryTMS("https://tms.fake", "k", transport=httpx.MockTransport(fake),
