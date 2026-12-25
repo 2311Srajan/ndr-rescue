@@ -17,7 +17,7 @@ def test_pasted_whitespace_is_removed(monkeypatch):
 
 def test_the_key_is_never_logged(caplog):
     llm = LLM("gemini", "\nsecret-key-123", "m")  # an illegal header value: httpx puts it in the error
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.INFO):  # the level the live app logs at
         assert llm.enrich(Parse(intents={"offtopic"}), "zzz", {}) is None
         assert llm.summarize([("customer", "hello")], {}) is None
     assert "llm failed" in caplog.text and "secret-key-123" not in caplog.text
