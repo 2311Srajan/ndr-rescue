@@ -31,10 +31,11 @@ The message may be English, Hinglish (Hindi in Roman script), Hindi, Tamil, Tang
 Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia, often misspelt and mixed.
 Personal details are masked like [PHONE], [PIN], [HOUSE], [NAME].
 Reply with JSON only, no prose:
-{"intent": one of ["reschedule","address","prepaid","refuse","not_ordered","discount","abuse","stop","yes","no","offtopic"],
+{"intent": one of ["reschedule","address","prepaid","refuse","not_ordered","discount","abuse","stop","yes","no","status","offtopic"],
  "day_offset": 0-6 or null (days from today, e.g. tomorrow=1, day after tomorrow=2),
  "slot": "morning"|"afternoon"|"evening"|null (null unless the message gives a time or a hint such as breakfast, lunch, after office),
  "language": "en"|"hinglish"|"hi"|"ta"|"bn"|"te"|"kn"|"ml"|"gu"|"mr"|"pa"|"or"}
+"status" means they ask where the parcel is or when it will come.
 "abuse" is only for insults, slurs or threats. Annoyance, slang ("bhai", "yaar") or a blunt question is not abuse.
 Message: """
 
@@ -93,7 +94,7 @@ class LLM:
             return None
         intent = INTENT_MAP.get(d.get("intent"), d.get("intent"))
         if intent not in {"reschedule", "address", "prepaid", "dont_want", "not_ordered",
-                          "discount", "abuse", "stop", "yes", "no", "offtopic"}:
+                          "discount", "abuse", "stop", "yes", "no", "status", "offtopic"}:
             return None
         low = text.lower()
         if intent == "yes" and (NEGATION.search(low) or UNCLEAR_YES.search(low)):

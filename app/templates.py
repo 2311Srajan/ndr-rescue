@@ -329,3 +329,21 @@ for _mod in (_x2,):
 # "we couldn't reach you" line (the first two sentences in every language).
 T["ask_when"] = {_l: _re.split(r"(?<=[.।])\s+", _t, maxsplit=2)[2]
                  for _l, _t in T["open_CUSTOMER_NOT_REACHABLE"].items()}
+
+# "Where is my order?" while nothing is booked: the opening without its greeting, so it says what
+# happened at the door and what we need now. STATUS_ASK is only the second half.
+for _k in [k for k in T if k.startswith("open_")]:
+    T["status_" + _k[5:]] = {_l: _re.split(r"(?<=[.।])\s+", _t, maxsplit=1)[1] for _l, _t in T[_k].items()}
+    T["fact_" + _k[5:]] = {_l: _re.split(r"(?<=[.।])\s+", _t, maxsplit=2)[1] for _l, _t in T[_k].items()}
+# Once something is booked: the "done" message without its first word ("Done.").
+for _k in ("done_reattempt", "done_address", "done_prepaid"):
+    T["status_" + _k] = {_l: _re.split(r"(?<=[.।])\s+", _t, maxsplit=1)[1] for _l, _t in T[_k].items()}
+
+# Quick replies shown as buttons in the customer chat; tapping one sends exactly this text.
+TRACK_ASK = {"en": "Where is my order?", "hinglish": "Mera order kahan hai?", "hi": "मेरा ऑर्डर कहाँ है?",
+             "ta": "என் ஆர்டர் எங்கே?", "bn": "আমার অর্ডার কোথায়?", "te": "నా ఆర్డర్ ఎక్కడ ఉంది?",
+             "kn": "ನನ್ನ ಆರ್ಡರ್ ಎಲ್ಲಿದೆ?", "ml": "എന്റെ ഓർഡർ എവിടെ?", "gu": "મારો ઓર્ડર ક્યાં છે?",
+             "mr": "माझी ऑर्डर कुठे आहे?", "pa": "ਮੇਰਾ ਆਰਡਰ ਕਿੱਥੇ ਹੈ?", "or": "ମୋ ଅର୍ଡର କେଉଁଠି?"}
+QUICK_YES_NO = {"en": ("Yes", "No"), "hinglish": ("Haan", "Nahi"), "hi": ("हाँ", "नहीं"), "ta": ("ஆம்", "இல்லை"),
+                "bn": ("হ্যাঁ", "না"), "te": ("అవును", "కాదు"), "kn": ("ಹೌದು", "ಇಲ್ಲ"), "ml": ("അതെ", "ഇല്ല"),
+                "gu": ("હા", "ના"), "mr": ("होय", "नाही"), "pa": ("ਹਾਂ", "ਨਹੀਂ"), "or": ("ହଁ", "ନା")}

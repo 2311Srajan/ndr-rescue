@@ -190,8 +190,8 @@ ISSUES = {
     "wrong_item": ["wrong item", "wrong product", "wrong order", "galat item", "galat saman", "गलत सामान",
                    "गलत प्रोडक्ट", "தவறான பொருள்", "ভুল জিনিস", "తప్పు వస్తువు", "ತಪ್ಪು ವಸ್ತು",
                    "തെറ്റായ സാധനം", "ખોટી વસ્તુ"],
-    "missing": ["not received", "never received", "missing", "lost my", "where is my order", "nahi mila",
-                "kahan hai mera", "नहीं मिला", "कहाँ है मेरा", "கிடைக்கவில்லை", "পাইনি", "అందలేదు",
+    "missing": ["not received", "never received", "missing", "lost my", "nahi mila",
+                "नहीं मिला", "கிடைக்கவில்லை", "পাইনি", "అందలేదు",
                 "ಸಿಕ್ಕಿಲ್ಲ", "കിട്ടിയില്ല", "મળ્યું નથી"],
     "courier_behaviour": ["rude", "misbehave", "misbehaved", "abusive delivery", "badtameez", "badtameezi",
                           "बदतमीज", "बदतमीज़ी", "தகாத", "অভদ্র", "దురుసు", "ಅಸಭ್ಯ", "മോശമായി പെരുമാറി", "ઉદ્ધત"],
@@ -315,6 +315,14 @@ DATE_MD = re.compile(rf"(?<![a-z])({_MON})\s*(\d{{1,2}})(?:st|nd|rd|th)?(?!\d)")
 DATE_D = re.compile(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th|\s*(?:tarikh|tareekh|तारीख))(?![a-z])")
 _NUM = {"one": 1, "two": 2, "three": 3, "ek": 1, "do": 2, "teen": 3, "एक": 1, "दो": 2, "तीन": 3}
 _N = r"(\d|" + "|".join(_NUM) + ")"
+_ORDER = r"(?:order|parcel|package|packet|delivery|courier|shipment|saman|item)"
+STATUS = re.compile(
+    rf"(?<![a-z])(?:where(?:'?s| is| are)\s+(?:my |the |our )?{_ORDER}|track(?:ing)?(?![a-z])"
+    rf"|{_ORDER}\s+(?:ka |ki )?(?:kahan?|kidhar|status)(?![a-z])|(?:kahan?|kidhar)\s+(?:hai\s+)?(?:mera |meri )?{_ORDER}"
+    rf"|kab (?:tak )?(?:aa?yega|aaega|aa?yegi|milega|milegi|pahunchega)|status(?![a-z])"
+    rf"|when (?:will|is) (?:it|my {_ORDER}|the {_ORDER}) (?:come|coming|arriv\w*|reach|be delivered|get here))"
+    r"|कहाँ है|कहां है|कब आएगा|कब मिलेगा|स्टेटस|कुठे आहे|कधी येईल|எங்கே|எப்போது வரும்|எப்ப வரும்|কোথায়|কোথায়|কবে আসবে"
+    r"|ఎక్కడ|ఎప్పుడు వస్తుంది|ಎಲ್ಲಿದೆ|ಯಾವಾಗ ಬರುತ್ತದೆ|എവിടെ|എപ്പോൾ വരും|ક્યાં છે|ક્યારે આવશે|ਕਿੱਥੇ|ਕਦੋਂ ਆਵੇਗਾ|କେଉଁଠି|କେବେ ଆସିବ")
 IN_DAYS = re.compile(rf"(?:in|after)\s+{_N}\s+days?|{_N}\s+(?:days?\s+(?:later|from now)|din\s+(?:ke\s+)?baad|दिन\s+(?:के\s+)?बाद)")
 
 
@@ -413,6 +421,8 @@ def parse(text: str) -> Parse:
             p.intents.add("yes")
         elif short and _contains(t, NO):
             p.intents.add("no")
+    if STATUS.search(t) and p.intents <= {"offtopic"} and not p.address_like:
+        p.intents = {"status"}  # only when nothing else was asked for
     if not p.intents:
         p.intents.add("offtopic")
     return p

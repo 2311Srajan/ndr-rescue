@@ -21,6 +21,7 @@ from .agent import Agent
 from .llm import make_llm
 from .phone import make_phone
 from .pii import PIIFilter, mask_desk, mask_record
+from . import templates as _tpl
 from .store import open_store
 from .tms_client import DelliveryTMS, TMSError
 
@@ -136,7 +137,16 @@ def chat_get(conv_id: str):
     agent.chat_seen(conv_id, c)
     return {"brand": c["brand"], "state": c["state"], "call_state": c.get("call_state"),
             "language": c["language"], "lang_locked": bool(c.get("lang_locked")),
-            "messages": [m for m in store.messages(conv_id)]}
+            "messages": [m for m in store.messages(conv_id)],
+            "quick": _quick_replies(c)}
+
+
+def _quick_replies(c: dict) -> list[str]:
+    """Buttons under the chat. Each sends its own text, so a tap and a typed reply work the same."""
+    lang = c["language"] if c["language"] in _tpl.TRACK_ASK else "en"
+    if c["state"] == "awaiting_confirm":
+        return [*_tpl.QUICK_YES_NO[lang], _tpl.TRACK_ASK[lang]]
+    return [_tpl.TRACK_ASK[lang]] if c["state"] in ("awaiting_details", "resolved", "handed_to_ops") else []
 
 
 @app.post("/api/chat/{conv_id}/messages")

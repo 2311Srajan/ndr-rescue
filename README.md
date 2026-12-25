@@ -62,6 +62,7 @@ Render's free plan wipes the local SQLite file on every restart. So, with `APP_S
 | G1 Eval harness + ₹ per rescue | ✅ 300/300, ₹0.55 per rescue |
 | G2 Per-brand config | ✅ `config/brands.json`: tone (friendly / formal), allowed actions, languages, re-attempt window |
 | Bonus: pincode serviceability check | ✅ `GET /v1/pincodes/{pin}` before every address write |
+| "Where is my order?" | ✅ answered in 12 languages from the live TMS record (booked slot, payment link, return, or what went wrong and what we need); if the TMS is down, from our own record; an unknown status goes to a person. One-tap quick replies in the chat: Yes / No / Where is my order? |
 | Bonus: replies in Hindi / Tamil script | ✅ default |
 | NDR intake: TMS webhook (`ndr.created`) + poller as safety net | ✅ webhook registered on startup; poller picks up NDRs that failed in the last 24 h (`POLL_SINCE_HOURS`), 25 per minute; both verified live |
 | CI | ✅ GitHub Actions: tests on SQLite and Postgres, eval gate on the 300 samples |
@@ -182,7 +183,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 245 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 276 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

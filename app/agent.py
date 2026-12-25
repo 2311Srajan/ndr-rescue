@@ -238,6 +238,8 @@ class Agent:
             self.store.update_conv(cid, state="awaiting_details", outcome=None, resolved_at=None)
             self.store.event(awb, cid, "reopened_after_ai_close")
             conv = self.store.get_conv(cid)
+        if p.intents == {"status"} and conv["state"] in (*OPEN_STATES, "resolved", "handed_to_ops"):
+            return self._status(conv)
         if conv["state"] not in OPEN_STATES:
             if conv["state"] in ("resolved", "closed", "handed_to_ops"):
                 return [self._render("closed", conv)]
@@ -304,6 +306,32 @@ class Agent:
         if misses >= 3:
             return self.escalate(conv, "not_understood", None)
         return [self._render("redirect", conv)]
+
+    def _status(self, conv: dict) -> list[str]:
+        """"Where is my order?": the live TMS record decides, never a guess. Changes nothing."""
+        try:
+            ship = self.tms_for_key(conv["tms_key"]).get_shipment(conv["awb"]) or {}
+        except TMSError:
+            ship = {}  # TMS down: our own record of what was written
+        out = (conv.get("outcome") or {}) if conv["state"] == "resolved" else {}
+        nxt = ship.get("next_attempt") or (out if not ship and out.get("action") == "reattempt" else None)
+        status = ship.get("status")
+        self.store.event(conv["awb"], conv["id"], "status_asked", {"tms_status": status or "unreachable"})
+        if status == "RTO_CONFIRMED" or (not ship and out.get("action") == "rto"):
+            return [self._render("done_rto", conv)]
+        if nxt and nxt.get("date") and date.fromisoformat(nxt["date"]) >= self.today():
+            return [self._render("status_done_reattempt", conv, **self._slot_kw(conv, nxt))]
+        if status not in (None, "NDR", "REATTEMPT_SCHEDULED"):
+            return self.escalate(conv, "customer_asked", None)  # a status we don't know: ask a person
+        if ship.get("payment_mode") == "PREPAID_PENDING" or (not ship and out.get("action") == "prepaid"):
+            return [self._render("status_done_prepaid", conv)]
+        if out.get("action") == "address_update":
+            return [self._render("status_done_address", conv)]
+        reason = conv["reason_code"] if f"open_{conv['reason_code']}" in tpl.T else "CUSTOMER_NOT_REACHABLE"
+        if conv["state"] == "awaiting_confirm" and conv["pending"]:
+            question = self._ask_confirm(conv, conv["pending"])[0]
+            return [self._render(f"fact_{reason}", conv) + " " + question]
+        return [self._render(f"status_{reason}", conv)]
 
     def _closed_by_ai(self, conv: dict) -> bool:
         closes = [e for e in self.store.timeline(conv["awb"])

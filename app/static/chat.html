@@ -19,6 +19,10 @@
   .human::before { content:"Dellivery team"; display:block; font-size:12px; font-weight:600; color:var(--bar); }
   .ts { position:absolute; right:8px; bottom:3px; font-size:11px; color:var(--muted); }
   .note { align-self:center; background:#fff8; font-size:12px; padding:4px 10px; border-radius:6px; color:var(--muted); }
+  .quick { display:flex; flex-wrap:wrap; gap:8px; padding:0 10px 8px; }
+  .quick:empty { display:none; }
+  .quick button { min-height:40px; padding:8px 16px; border-radius:20px; background:#fff; color:var(--bar); border:1.5px solid var(--bar); font-weight:600; font-size:14px; }
+  .quick button:hover { background:#e7f6f2; }
   form.composer { display:flex; gap:8px; padding:8px; background:#f0f2f5; }
   input { flex:1; border:0; border-radius:20px; padding:11px 14px; font:inherit; }
   button { border:0; cursor:pointer; font:inherit; }
@@ -81,6 +85,7 @@
     <option value="mr">मराठी</option><option value="pa">ਪੰਜਾਬੀ</option><option value="or">ଓଡ଼ିଆ</option></select>
   <button id="person" class="person" title="Get a person from the Dellivery desk">Talk to a person</button></header>
   <div id="log" aria-live="polite"></div>
+  <div id="quick" class="quick" role="group" aria-label="Quick replies"></div>
   <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message" aria-label="Message"><button class="send" id="b" aria-label="Send">➤</button></form>
 
   <section id="pick" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
@@ -112,7 +117,7 @@
 const id = location.pathname.split("/").pop();
 const $ = x => document.getElementById(x);
 const log = $("log"), t = $("t"), b = $("b");
-let shown = 0, callUI = "none", ringer = null, rec = null, timerT = null, started = 0, locale = "en-IN", lang = "en";
+let quickKey = "", shown = 0, callUI = "none", ringer = null, rec = null, timerT = null, started = 0, locale = "en-IN", lang = "en";
 
 function time(ts){ try { return new Date(ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); } catch { return ""; } }
 function add(m){
@@ -127,6 +132,8 @@ async function refresh(){
   const data = await r.json();
   $("title").textContent = "Dellivery · " + data.brand; $("brandName").textContent = "Dellivery · " + data.brand;
   data.messages.slice(shown).forEach(add); shown = data.messages.length;
+  const key = (data.quick || []).join("|");
+  if (key !== quickKey) { quickKey = key; $("quick").replaceChildren(...(data.quick || []).map(q => { const x = document.createElement("button"); x.type = "button"; x.textContent = q; x.onclick = () => { if (b.disabled) return; t.value = q; $("f").requestSubmit(); }; return x; })); log.scrollTop = log.scrollHeight; }
   if (data.state === "opted_out") { t.disabled = b.disabled = true; t.placeholder = "You have unsubscribed"; }
   $("person").hidden = ["opted_out", "needs_person", "human"].includes(data.state);
   if (document.activeElement !== $("lang")) $("lang").value = data.language || "en";
@@ -210,6 +217,7 @@ function speak(text){
 async function speakAll(list){ for (const s of list) await speak(s); }
 function stopListening(){ try { rec && rec.abort(); } catch {} rec = null; $("call").classList.remove("listening"); }
 let misses = 0;
+function heard(text){ $("caption").innerHTML = "<small>You:</small> "; $("caption").append(text); }  // never as HTML
 function listen(){
   if (callUI !== "active") return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -217,7 +225,7 @@ function listen(){
   rec = new SR(); rec.lang = locale; rec.interimResults = true; rec.maxAlternatives = 1;
   $("call").classList.add("listening");
   let final = "";
-  rec.onresult = e => { let txt = ""; for (const r of e.results) { txt += r[0].transcript; if (r.isFinal) final = txt; } $("caption").innerHTML = `<small>You:</small> ${txt}`; };
+  rec.onresult = e => { let txt = ""; for (const r of e.results) { txt += r[0].transcript; if (r.isFinal) final = txt; } heard(txt); };
   rec.onerror = () => {};
   rec.onend = () => { $("call").classList.remove("listening");
     if (callUI !== "active") return;
@@ -227,7 +235,7 @@ function listen(){
   try { rec.start(); } catch { $("typeRow").className = "show"; }
 }
 async function turn(text){
-  $("caption").innerHTML = `<small>You:</small> ${text}`;
+  heard(text);
   const r = await fetch(`/api/voice/${id}/turn`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
   if (!r.ok) return closeCall("Call ended");
   const d = await r.json(); locale = d.locale; lang = d.lang;
