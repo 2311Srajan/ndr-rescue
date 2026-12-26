@@ -46,6 +46,7 @@ class Agent:
         self.now = now
         self.ops_contact, self.today = ops_contact, today
         self.brand_config = brand_config or {}
+        self.outbox: Optional[Callable[[str, str], None]] = None  # set by a channel such as WhatsApp
 
     # ------------------------------------------------------------------ start
     def start(self, awb: str, tms_key: str, ndr: Optional[dict] = None, source: str = "tms") -> dict:
@@ -548,6 +549,17 @@ class Agent:
                 n += 1
         return n
 
+    def timers_running(self) -> bool:
+        """Is any chat still waiting for a reminder, a call, a handoff or the desk's 15 minutes?
+        If not, nothing can fall due until someone writes, and the database may sleep."""
+        for c in self.store.list_convs(limit=10_000):
+            if c["state"] in OPEN_STATES and not c["human_takeover"]:
+                return True
+            if c["state"] == "needs_person" and c.get("escalated_at") and not any(
+                    e["kind"] == "desk_sla_missed" and e["conv_id"] == c["id"] for e in self.store.timeline(c["awb"])):
+                return True
+        return False
+
     CHAT_OPEN_WINDOW = timedelta(minutes=5)
 
     def _call_can_reach(self, c: dict, now: datetime) -> bool:
@@ -726,6 +738,7 @@ class Agent:
         if c["state"] == "opted_out":
             raise PermissionError("customer opted out")
         self.store.add_msg(conv_id, f"human:{agent_name}", text)
+        self._deliver(conv_id, text)
         self.store.event(c["awb"], conv_id, "human_message", {"by": agent_name})
 
     def human_resolve(self, conv_id: str, agent_name: str, action: str, payload: dict) -> dict:
@@ -737,6 +750,7 @@ class Agent:
         msgs = self._commit({**c, "state": "awaiting_confirm"}, draft)
         for m in msgs:  # tell the customer what the desk did, in their language
             self.store.add_msg(conv_id, f"human:{agent_name}", m)
+            self._deliver(conv_id, m)
         self.store.update_conv(conv_id, human_takeover=0)
         return self.store.get_conv(conv_id)
 
@@ -769,6 +783,17 @@ class Agent:
         c = self.store.get_conv(conv_id)
         self.store.add_msg(conv_id, "agent", text)
         self.store.update_conv(conv_id, last_agent_at=_now(), msgs_sent=(c["msgs_sent"] or 0) + 1)
+        self._deliver(conv_id, text)
+
+    def _deliver(self, conv_id: str, text: str) -> None:
+        if self.outbox:
+            self.outbox(conv_id, text)
+
+    def ask_for_text(self, conv_id: str) -> None:
+        """A voice note, photo or sticker: we can't read it, so say what we need in words."""
+        c = self.store.get_conv(conv_id)
+        self.store.event(c["awb"], conv_id, "customer_sent_media")
+        self._send(conv_id, c["awb"], self._render("redirect" if c["state"] in OPEN_STATES else "closed", c))
 
 
 def _should_switch(old: str, new: str, text: str) -> bool:

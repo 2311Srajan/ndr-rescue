@@ -57,7 +57,7 @@ flowchart LR
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `conversations` | `id` (encrypted AWB + TMS key, so it can be rebuilt after a restart), `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / phone_ringing / active / ended / declined / missed), `ai_summary`, `why_person`, `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
+| `conversations` | `id` (encrypted AWB + TMS key, so it can be rebuilt after a restart), `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / phone_ringing / active / ended / declined / missed), `ai_summary`, `why_person`, `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`). A WhatsApp chat also keeps its number encrypted (`wa_to`, AES-GCM with `APP_SECRET`), to be able to answer |
 | `messages` | `conv_id`, `ts`, `sender` (`agent` / `customer` / `human:<name>`), `text` | Full chat for the console |
 | `timeline` | `awb`, `conv_id`, `ts`, `kind`, `detail` (JSON) | `ndr_received`, `customer_message`, `pincode_rejected`, `decision` (what was read, by which engine, how sure, what it led to; no message text), `customer_confirmed`, `tms_write_attempt`, `tms_write_ok`, `tms_write_failed`, `reminder_sent`, `handed_to_ops`, `human_takeover`, … |
 | `optouts` | `phone_hash` | Checked before every new conversation |
@@ -75,6 +75,7 @@ Conversation states: `awaiting_details` → `awaiting_confirm` → `resolved`, o
 | **SQLite by default, Postgres with `DATABASE_URL`** | Simple to run for a 5-day pilot; Postgres for anything real | On free hosting SQLite resets on restart, so conversation IDs are self-describing (encrypted AWB + key) and rebuilt from the TMS; the chat history before a restart is lost unless Postgres is on |
 | **Phone call through Twilio, in-chat call as fallback** | A non-replier rarely has the chat open; a phone call reaches them. Same agent, same confirm and write-back | Needs a Twilio account and a real-number policy; test mode dials only allowlisted numbers; Odia has no tested voice and falls back to the chat call |
 | **AI for understanding, templates for talking** | Rules are free and predictable for common phrasings; the AI covers the long tail and briefs the desk; templates make false promises impossible | Replies are less natural than free-form generation; the AI needs a key (the console shows when it's off) |
-| **Web chat instead of WhatsApp Business** | WhatsApp onboarding takes days | Real rollout needs the WhatsApp Business API and approved templates |
+| **WhatsApp as a thin channel over the same agent** (`app/whatsapp.py`) | One outbound point (`Agent._deliver`), so confirm-before-write and STOP can't differ between web and WhatsApp | The customer writes first; opening the chat ourselves needs a Meta-approved template |
+| **Reminder loop sleeps when no timer runs** | Free Postgres is billed by hours awake | One in-memory write counter; correct for one process, which is what the pilot runs |
 | **Polling as the source of truth, webhook as a fast path** | Karan said the webhook drops events | Up to 60 s delay on a missed webhook |
 | **One token bucket per TMS key** | Polling, reads and writes share the 30/min budget fairly | Under heavy load, conversations queue behind the limit |

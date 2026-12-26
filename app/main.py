@@ -13,7 +13,7 @@ from typing import Optional
 
 from urllib.parse import parse_qsl
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
@@ -21,6 +21,7 @@ from . import explain
 from .agent import Agent
 from .llm import make_llm
 from .phone import make_phone
+from .whatsapp import Channel, make_whatsapp
 from .pii import PIIFilter, mask_desk, mask_record
 from . import templates as _tpl
 from .store import open_store
@@ -306,6 +307,32 @@ def voice_end(conv_id: str, body: VoiceBody):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ WhatsApp
+def _whatsapp_on() -> Channel:
+    if whatsapp is None:
+        raise HTTPException(404, "WhatsApp is off")
+    return whatsapp
+
+
+@app.get("/api/whatsapp", include_in_schema=False)
+def whatsapp_handshake(request: Request):
+    """Meta calls this once, when the webhook address is saved."""
+    q = request.query_params
+    if not _whatsapp_on().wa.handshake(q.get("hub.mode", ""), q.get("hub.verify_token", "")):
+        raise HTTPException(403, "wrong verify token")
+    return Response(q.get("hub.challenge", ""), media_type="text/plain")
+
+
+@app.post("/api/whatsapp", include_in_schema=False)
+async def whatsapp_message(request: Request, later: BackgroundTasks):
+    ch, body = _whatsapp_on(), await request.body()
+    if not ch.wa.valid_signature(body, request.headers.get("X-Hub-Signature-256", "")):
+        raise HTTPException(403, "bad signature")
+    for m in ch.wa.incoming(_json.loads(body)):
+        later.add_task(ch.handle, m["from"], m["text"])  # answer Meta at once, or it sends the message again
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ ops console
 def require_ops(x_ops_token: Optional[str] = Header(None), token: Optional[str] = Query(None)):
     """The desk console and its API need the desk password (OPS_TOKEN) when one is set."""
@@ -327,6 +354,9 @@ def demo_start():
                     "reason": ev["reason_code"]}
     raise HTTPException(409, "no fresh demo NDR found")
 
+
+_wa = make_whatsapp()
+whatsapp = Channel(_wa, agent, lambda: demo_start()["conversation_id"], _quick_replies) if _wa else None
 
 _SIM = _j.load(open(Path(__file__).parent.parent / "config" / "sim_scripts.json"))
 _SIM_LANG = {"en": "en", "hinglish": None, "hi": "hi", "ta": "ta"}
@@ -386,7 +416,7 @@ def ops_list(state: Optional[str] = None, reason: Optional[str] = None,
     rows.sort(key=lambda r: (r["state"] != "needs_person", ))  # people waiting for a person first
     keep = ("id", "awb", "brand", "reason_code", "language", "state", "outcome", "updated_at",
             "created_at", "human_takeover", "phone_masked", "customer_name", "call_state",
-            "escalated_at", "issue", "why_person", "source")
+            "escalated_at", "issue", "why_person", "source", "channel")
     return [{**{k: r.get(k) for k in keep}, "outcome": mask_record(r.get("outcome"))} for r in rows]
 
 
@@ -404,7 +434,8 @@ def ops_get(conv_id: str):
     if not c:
         raise HTTPException(404)
     c.pop("tms_key", None)
-    c.pop("phone_hash", None)
+    for k in ("phone_hash", "wa_hash", "wa_to"):
+        c.pop(k, None)
     show = _revealed(c["awb"])
     msgs = store.messages(conv_id)
     if not show:  # house numbers, pincodes and phone numbers hidden until a desk agent reveals them
@@ -697,13 +728,17 @@ def poll_loop():
     every = float(os.environ.get("POLL_SECONDS", "60"))
     max_new = int(os.environ.get("POLL_MAX_NEW", "25"))  # per cycle, to stay gentle on 30 req/min
     fresh_hours = float(os.environ.get("POLL_SINCE_HOURS", "24"))  # only NDRs that failed recently
+    known: set[str] = set()  # asked once, so a quiet hour doesn't keep the database awake
     while key:
         try:
             started = 0
             for ev in tms_for_key(key).list_ndr_events():
                 if started >= max_new:
                     break
-                if not _fresh(ev, fresh_hours) or store.open_conv_for_awb(ev["awb"]):
+                if ev["awb"] in known or not _fresh(ev, fresh_hours):
+                    continue
+                if store.open_conv_for_awb(ev["awb"]):
+                    known.add(ev["awb"])
                     continue
                 agent.start(ev["awb"], key, ndr=ev)
                 store.event(ev["awb"], None, "picked_up_by_poller")
@@ -722,14 +757,23 @@ def _fresh(ev: dict, hours: float) -> bool:
 
 
 def reminder_loop():
+    quiet_at = None  # store.changes when we last saw that no timer is running
     while True:
         try:
-            agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN),
-                       call_after=timedelta(minutes=CALL_MIN) if CALL_MIN > 0 else None,
-                       desk_sla=timedelta(minutes=float(os.environ.get("DESK_SLA_MINUTES", "15"))))
+            if store.changes != quiet_at:
+                quiet_at = _run_timers()
         except Exception as e:
             log.warning("tick failed: %s", e)
         time.sleep(30)
+
+
+def _run_timers() -> Optional[int]:
+    """One round of reminders. Returns the change count to stay quiet at, or None to look again."""
+    agent.tick(timedelta(minutes=REMINDER_MIN), timedelta(minutes=HANDOFF_MIN),
+               call_after=timedelta(minutes=CALL_MIN) if CALL_MIN > 0 else None,
+               desk_sla=timedelta(minutes=float(os.environ.get("DESK_SLA_MINUTES", "15"))))
+    seen = store.changes
+    return None if agent.timers_running() else seen
 
 
 def keepalive_loop():
@@ -763,4 +807,6 @@ def robots():
 def health():
     return {"ok": True, "eval_hooks": EVAL_HOOKS, "llm": agent.llm is not None,
             "db": "postgres" if store.pg else "sqlite", **_version(),
+            "keeps_chats_after_restart": store.pg, "whatsapp": whatsapp is not None,
+            "phone_calls": phone.mode if phone else "in-chat only",
             "time": datetime.now(timezone.utc).isoformat()}

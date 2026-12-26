@@ -72,3 +72,22 @@ def read(conv_id: str) -> Optional[Tuple[str, str]]:
         return d["a"], d["k"]
     except Exception:
         return None
+
+
+# ---------- small secrets kept in the database (a WhatsApp customer's number)
+def can_seal() -> bool:
+    return _key() is not None
+
+
+def seal(text: str) -> str:
+    nonce = os.urandom(12)
+    return _b64(nonce + AESGCM(_key()).encrypt(nonce, text.encode(), b"phone"))
+
+
+def unseal(sealed: Optional[str]) -> Optional[str]:
+    """None when there is nothing, or when APP_SECRET is not the one it was sealed with."""
+    try:
+        raw = _unb64(sealed or "")
+        return AESGCM(_key()).decrypt(raw[:12], raw[12:], b"phone").decode()
+    except Exception:
+        return None

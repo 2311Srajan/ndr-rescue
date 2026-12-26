@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS optouts (phone_hash TEXT PRIMARY KEY, ts TEXT);
 NEW_COLUMNS = ("city TEXT", "call_state TEXT", "call_at TEXT", "misses INTEGER DEFAULT 0",
                "escalated_at TEXT", "issue TEXT", "lang_locked INTEGER DEFAULT 0",
                "why_person TEXT", "desk_note TEXT", "ai_summary TEXT",
-               "source TEXT", "chat_seen_at TEXT")
+               "source TEXT", "chat_seen_at TEXT", "channel TEXT", "wa_hash TEXT", "wa_to TEXT")
 
 
 def now_iso() -> str:
@@ -96,6 +96,7 @@ class Store:
         url = url if url is not None else clean_url(os.environ.get("DATABASE_URL", ""))
         self.pg = url.startswith(("postgres://", "postgresql://"))
         self.lock = threading.RLock()
+        self.changes = 0  # writes so far; lets the reminder loop leave a sleeping database alone
         if self.pg:
             import psycopg
             from psycopg.rows import dict_row
@@ -125,6 +126,7 @@ class Store:
 
     def _x(self, sql: str, args=()) -> _Result:
         with self.lock:
+            self.changes += not sql.startswith("SELECT")
             if self.pg:
                 for attempt in range(2):  # reconnect once if the server dropped us
                     try:
@@ -134,7 +136,7 @@ class Store:
                         if attempt:
                             raise
                         self.db = self._psycopg.connect(self._url, row_factory=self._dict_row,
-                                                        autocommit=True)
+                                                        autocommit=True, connect_timeout=15)
             cur = self.db.execute(sql, args)
             self.db.commit()
             return _Result(cur.fetchall())
@@ -155,6 +157,12 @@ class Store:
     def open_conv_for_awb(self, awb: str) -> Optional[dict]:
         r = self._x("SELECT * FROM conversations WHERE awb=? ORDER BY created_at DESC LIMIT 1",
                     (awb,)).fetchone()
+        return _row(r)
+
+    def conv_for_wa(self, wa_hash: str) -> Optional[dict]:
+        """The latest chat of this WhatsApp phone."""
+        r = self._x("SELECT * FROM conversations WHERE wa_hash=? ORDER BY created_at DESC, updated_at DESC LIMIT 1",
+                    (wa_hash,)).fetchone()
         return _row(r)
 
     def update_conv(self, conv_id: str, **fields: Any) -> None:

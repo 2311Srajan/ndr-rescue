@@ -12,7 +12,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
                                  │  Agent orchestrator  │──────────────► LLM (optional,
                                  │  state machine + NLU │◄──── intent ── classification only)
                                  └─────────┬────────────┘
-             customer chat (web, WhatsApp-style) │ confirmed outcome
+             customer chat (web or WhatsApp) │ confirmed outcome
                                                  ▼
                           TMS client: rate limit · retries + backoff · pagination
                           Idempotency-Key · read-before-retry (no double booking)
@@ -45,10 +45,23 @@ In **understanding**, not in talking. Customers write messy Hinglish, Tanglish, 
 ## If the server restarts
 Render's free plan wipes the local SQLite file on every restart. So, with `APP_SECRET` set, each conversation ID carries the AWB and the TMS key, encrypted and signed (AES-GCM). If an ID comes back after a restart, the agent rebuilds the conversation from the TMS (which already knows what was booked) and carries on: no 404, no second booking, opt-outs kept. The chat history from before the restart is lost and the timeline says so (`recovered_after_restart`). With `DATABASE_URL` (Postgres, e.g. Neon) nothing is lost at all. Render's own free Postgres expires after 30 days, so it isn't used.
 
+`/healthz` shows which one is running: `"keeps_chats_after_restart": true` means Postgres.
+
+**Setting up Postgres (5 minutes, free):** create a project on [Neon](https://neon.com) in AWS US West 2 (Oregon), next to the Render service; copy the connection string into `DATABASE_URL` on Render; deploy. Tables are created on start. Tested by killing the server and restarting the database in the middle of a chat: messages, booking and timeline all stay. Neon's free plan counts the hours the database is awake, so the reminder loop stops querying when no chat has a timer running.
+
+## WhatsApp
+The same agent, on real WhatsApp, through Meta's official Cloud API ([`app/whatsapp.py`](app/whatsapp.py)).
+
+- **How it works:** someone writes to the WhatsApp number; that opens a pilot NDR for their phone (`demo` starts another). Every reply, reminder and desk message goes to that chat, Yes / No come as buttons, and the write to the TMS still needs the customer's yes. A photo or voice note gets a request to type.
+- **Safety:** signed webhooks only; a message Meta delivers twice is handled once; the number is stored encrypted and never shown in the console; a failed send appears in the timeline.
+- **Not built:** the *first* message to a customer. WhatsApp allows that only with a template Meta has approved, so today the customer writes first. We also never message the numbers in the sandbox NDRs, which look real.
+- **Setup:** in a Meta developer app with WhatsApp added, set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (any text you choose) on Render, then save `https://<your-app>/api/whatsapp` as the callback URL with the same verify token and subscribe to `messages`. Meta's free test number talks to up to 5 phones you add; its temporary token lasts about a day, so use a System User token for longer.
+
 ## Phone calls, honestly
 - **Without a telephony account** (the live demo today): the "call" rings inside the customer's open web chat and needs Chrome or Edge for speech recognition. That doesn't reach a customer who has closed the chat, who is exactly the one we want to call.
 - **With Twilio** (`PHONE_MODE`, `TWILIO_*`): a real phone call. Twilio rings the customer; we speak the question in their language and listen (speech in 11 Indian locales); the transcript goes through the same agent, the same confirm-before-write and the same TMS write-back. Webhooks are signature-checked. Odia falls back to the chat call.
 - **Test mode** dials only numbers in `PHONE_ALLOWED_TO`, because the sandbox NDRs carry real-looking mobile numbers and a demo must never ring a stranger. **Live mode** dials the number from the TMS at call time; we never store it.
+- **What is missing:** a paid Twilio account. A trial account restricts who it can call and what the call can say, so we have not made a real call yet and don't claim one.
 
 ## Feature status
 
@@ -76,7 +89,7 @@ Render's free plan wipes the local SQLite file on every restart. So, with `APP_S
 | Play customer (simulator) | ✅ console: pick a scenario (messy reschedule, wrong pincode, discount ask, never ordered, abusive, STOP, wants a person, silent) and a language (English, Hinglish, Hindi, Tamil); it plays the customer live through the real chat |
 | More languages | ✅ Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi (told apart from Hindi by common words), Punjabi, Odia: script detection, keywords, native digits, every reply. Translations should get a native-speaker review before a real rollout. |
 | 3D overview page | ✅ `/`: a night-time city where failed parcels get rescued, with live numbers from the console (three.js, bundled; static frame when the visitor prefers reduced motion) |
-| Real WhatsApp channel | ❌ web chat instead (allowed by the brief) |
+| Real WhatsApp channel | ⚠️ Built on Meta's Cloud API, switched on with four `WHATSAPP_*` settings (see **WhatsApp**). `/healthz` says whether it is on. Web chat works either way |
 | Persistent database | ✅ Postgres when `DATABASE_URL` is set; SQLite fallback (rebuilt from the TMS after a restart) |
 
 ## Verified against the real TMS sandbox (21 Dec)
@@ -207,7 +220,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 343 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 353 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
@@ -215,7 +228,7 @@ The TMS key `demo` (and the **Start demo chat** button in the console) runs agai
 ### AI usage log
 - **Tools:** Claude (Anthropic) as a coding assistant, through the whole build.
 - **Used for:** drafting the TMS client, the agent state machine, the NLU keyword tables, reply templates, tests, the eval harness, the console UI and these docs; reading the TMS sandbox docs and probing its real responses; deploying to Render.
-- **Decided and checked by me:** the rules-first/LLM-fallback design, confirm-before-write, read-before-retry, replies in the customer's language, scope cuts (web chat instead of WhatsApp, phone calls in test mode only), and the business rules from the brief.
+- **Decided and checked by me:** the rules-first/LLM-fallback design, confirm-before-write, read-before-retry, replies in the customer's language, scope cuts (customers write first on WhatsApp, phone calls in test mode only), and the business rules from the brief.
 - **In the running product:** Gemini Flash-Lite (optional, `GEMINI_API_KEY`) classifies messages the rules miss and writes desk briefs, from PII-masked text only. It never writes customer replies. With no key the product runs on rules alone (as on the 300 samples).
 
 ### Deploy

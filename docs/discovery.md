@@ -28,7 +28,7 @@ What the 2,000-event feed shows:
 **Where the AI is:** understanding, not talking. Rules read the common phrasings in 12 languages at ₹0 and predictably; the LLM (Gemini Flash-Lite) reads what the rules can't, and writes a two-line brief for every case sent to a person. It only ever sees masked text and never writes a customer reply, so it cannot promise a refund. Without a key the agent runs on rules alone, and the console says so.
 
 ## Out of scope for the pilot
-Real WhatsApp Business onboarding (we built a WhatsApp-style web chat), phone calls to real customer numbers (built, but kept in test mode until there is a telephony account, a calling-hours policy and consent), payments themselves (the TMS sends the link), route optimisation, and arguing with "not ordered" customers (per Ritu: if they insist, mark RTO).
+Opening WhatsApp chats ourselves (needs templates approved by Meta; customers can write to us on WhatsApp once the Cloud API settings are in, and the web chat always works), phone calls to real customer numbers (built, but kept in test mode until there is a telephony account, a calling-hours policy and consent), payments themselves (the TMS sends the link), route optimisation, and arguing with "not ordered" customers (per Ritu: if they insist, mark RTO).
 
 ## Success metrics
 | Metric | Baseline | Pilot target (4 weeks) | Where we measure it |
