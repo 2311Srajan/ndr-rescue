@@ -28,7 +28,7 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 
 ## Test it in 2 minutes
 1. Open the [desk console](https://ndr-rescue-qh5k.onrender.com/ops) and sign in with `rescue-desk-2026`. The first load can take up to a minute on free hosting.
-2. Click **Open blank chat** and write as a customer: `kal shaam ko aa jao`, then `haan`.
+2. Click **Open blank chat** and write as a customer: `kal shaam ko aa jao`, then `haan`. (On a Saturday write `parso shaam ko aa jao`: there is no Sunday delivery, and the agent will say so.)
 3. Back in the console, open that conversation: the outcome, the timeline and the TMS record are all there, written once.
 4. Click **Play** for harder customers: a wrong pincode, a discount request, abuse, STOP, or someone who wants a person.
 5. The console shows **AI on / AI off**. [`/healthz`](https://ndr-rescue-qh5k.onrender.com/healthz) shows the same as `"llm": true / false`.
@@ -58,6 +58,7 @@ Render's free plan wipes the local SQLite file on every restart. So, with `APP_S
 | M3 Agent: opening per reason, replies in the customer's language (English, Hinglish, Hindi script, Tamil script; Tanglish understood), slot / address + pincode check + landmark / prepaid / RTO, confirm, 1 reminder, polite close, change of mind after booking | ✅ |
 | M4 Write-back to the TMS + per-shipment timeline | ✅ verified on the real sandbox: one TMS event per outcome |
 | M5 Ops console | ✅ **Dashboard:** total failed deliveries, customers contacted, deliveries recovered, recovery %, waiting for a person (longest wait), median time to resolve, voice calls, cost per recovery; **live activity feed**; list with filters (status, reason, 12 languages, AWB). **Per shipment:** delivery-tracking stepper (failed → contacted → replied → outcome → TMS updated → next step), the **live TMS record** (status, next attempt, address, payment, opt-out, TMS event history) beside our own timeline, and the full conversation. **Human takeover:** why a case needs a person, take over, reply, fix it with forms (re-attempt, address, prepaid, RTO; written to the TMS and told to the customer in their language), close with a note, hand back to the agent |
+| AI decision transparency panel | ✅ console, for every shipment: NDR reason, the customer's own message, language, intent, date and slot, **confidence with the reasons for doubt**, rules engine or Gemini fallback, whether the model is available, recommended action, the customer's yes, the TMS API response, why it escalated, whether a person was needed, final outcome, and every message step by step. Recorded at the moment the agent decides, never reconstructed later. Confidence is high / medium / low with reasons, not a percentage: a rule matches or it doesn't, and a model's own percentage isn't calibrated. Addresses stay masked |
 | M6 PII masking (prompts + logs), no refunds/discounts, STOP opt-out | ✅ |
 | G1 Eval harness + ₹ per rescue | ✅ 300/300, ₹0.55 per rescue |
 | G2 Per-brand config | ✅ `config/brands.json`: tone (friendly / formal), allowed actions, languages, re-attempt window |
@@ -183,7 +184,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 276 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 292 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

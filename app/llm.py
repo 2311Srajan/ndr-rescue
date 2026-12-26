@@ -72,6 +72,8 @@ class LLM:
         self.kind, self.key, self.model, self.base_url = kind, key, model, base_url
         self.cost_per_call_inr = cost_per_call_inr
         self.last_cost_inr = 0.0
+        self.last_error: Optional[str] = None  # why the last call gave nothing ("HTTP 503"), for the desk
+        self.last_model = model  # the model that really answered: a busy one is replaced for one call
         self.http = httpx.Client(timeout=8)
 
     def enrich(self, p: Parse, text: str, conv: dict) -> Optional[Parse]:
@@ -82,8 +84,10 @@ class LLM:
                                  "Message: ", SITUATION.get(conv.get("reason_code"), "") + "Message: ")
                              + json.dumps(masked, ensure_ascii=False))
         except Exception as e:
-            log.warning("llm failed: %s", _why(e))
+            self.last_error = _why(e)
+            log.warning("llm failed: %s", self.last_error)
             return None
+        self.last_error = None
         self.last_cost_inr = self.cost_per_call_inr
         m = re.search(r"\{.*\}", raw, re.S)
         if not m:
@@ -137,12 +141,14 @@ class LLM:
             # key in a header, never in the URL: URLs end up in error messages and logs
             body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": cfg}
             r = self.http.post(url, headers={"x-goog-api-key": self.key}, json=body)
+            self.last_model = self.model
             if (r.status_code == 429 or r.status_code >= 500) and self.model in GEMINI_MODELS[:-1]:
                 # busy or over its limit: ask the next model for this one message, then go back
                 spare = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]
                 log.warning("gemini HTTP %s, asking %s instead", r.status_code, spare)
                 r = self.http.post(url.replace(self.model, spare),
                                    headers={"x-goog-api-key": self.key}, json=body)
+                self.last_model = spare
             if r.status_code == 404 and self.model in GEMINI_MODELS[:-1]:
                 self.model = GEMINI_MODELS[GEMINI_MODELS.index(self.model) + 1]
                 log.warning("gemini model retired, switching to %s", self.model)

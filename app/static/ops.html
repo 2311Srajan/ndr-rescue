@@ -86,6 +86,18 @@
 .aibadge{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
 .aibadge.on{color:#1f7a4d}.aibadge.off{color:#8a6d1d}
 .note.ai{border-left:3px solid #1f7a4d}
+.dec h3 { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:14px; }
+.dec h4 { font-size:12px; color:var(--muted); margin:14px 0 6px; font-weight:600; border-top:1px solid var(--line); padding-top:10px; }
+.dec h3 + h4 { margin-top:0; border-top:0; padding-top:0; }
+.dec .kv { grid-template-columns: 170px minmax(0,1fr); gap:6px 12px; }
+.dec blockquote { margin:0; padding:6px 10px; background:#d9fdd3; border-radius:8px; width:fit-content; max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; }
+.dec .muted { font-size:12px; }
+.lv { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+.lv.high, .lv.yes { background:var(--ok-soft); color:var(--ok); } .lv.medium { background:var(--warn-soft); color:var(--warn); } .lv.low, .lv.bad { background:var(--bad-soft); color:var(--bad); } .lv.none { background:#eef1f4; color:var(--muted); }
+.dec code { font-size:12px; background:#f4f6f8; padding:2px 6px; border-radius:4px; overflow-wrap:anywhere; }
+.dec details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; } .dec summary { cursor:pointer; font-weight:600; font-size:13px; }
+.dec ol { margin:8px 0 0; padding-left:22px; } .dec ol li { padding:6px 0; border-bottom:1px dashed #e3e7ec; font-size:13px; overflow-wrap:anywhere; }
+@media (max-width: 600px) { .dec .kv { grid-template-columns:1fr; gap:0; } .dec .kv dd { margin-bottom:8px; } }
 </style>
 </head>
 <body>
@@ -145,7 +157,53 @@ const nice = s => String(s || "").replaceAll("_", " ");
 const REASON = {CUSTOMER_NOT_REACHABLE:"not reachable", ADDRESS_ISSUE:"address", FUTURE_DELIVERY_REQUESTED:"later", CUSTOMER_REFUSED:"refused", COD_NOT_READY:"no cash"};
 const STATUS = {needs_person:"needs a person", awaiting_details:"waiting for customer", awaiting_confirm:"waiting for confirmation", resolved:"resolved", human:"desk is handling", handed_to_ops:"handed to desk", closed:"closed", opted_out:"opted out"};
 const WHY = {customer_asked:"Customer asked for a person", button:"Customer pressed 'Talk to a person'", fake_attempt:"Customer says the courier never came", damaged:"Item damaged", wrong_item:"Wrong item delivered", missing:"Parcel missing", courier_behaviour:"Complaint about the courier", payment_issue:"Payment problem (money deducted)", complaint:"Complaint", not_understood:"Agent couldn't understand 3 messages in a row", no_reply:"No reply after reminder and call", tms_write_failed:"TMS update couldn't be confirmed", brand_rule:"Brand doesn't allow this fix", after_close:"Customer came back after the case was closed", issue:"Problem outside the agent's fixes"};
-const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", status_asked:"asked where the order is", closed_abuse:"closed (abuse)", reopened_after_ai_close:"customer came back, chat reopened", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported", address_revealed:"address shown to desk", desk_sla_missed:"desk too slow, customer updated", recovered_after_restart:"rebuilt from TMS after a server restart", understood_by_ai:"AI read a message the rules couldn't", ai_case_summary:"AI wrote a brief for the desk", phone_call_failed:"phone call could not be placed", voice_call_skipped:"no call: chat not open, no phone line"};
+const EVENT = {ndr_received:"NDR received", customer_message:"customer replied", tms_write_ok:"TMS updated", tms_write_failed:"TMS update failed", escalated_to_desk:"needs a person", reminder_sent:"reminder sent", voice_call_placed:"calling customer", voice_call_answered:"call answered", voice_call_ended:"call ended", tms_opt_out:"opted out", status_asked:"asked where the order is", customer_confirmed:"customer said yes", closed_abuse:"closed (abuse)", reopened_after_ai_close:"customer came back, chat reopened", pincode_rejected:"pincode rejected", human_takeover:"desk took over", closed_by_desk:"closed by desk", released_to_ai:"back to agent", webhook_received:"via webhook", picked_up_by_poller:"via polling", human_resolve:"fixed by desk", issue_reported:"issue reported", address_revealed:"address shown to desk", desk_sla_missed:"desk too slow, customer updated", recovered_after_restart:"rebuilt from TMS after a server restart", understood_by_ai:"AI read a message the rules couldn't", ai_case_summary:"AI wrote a brief for the desk", phone_call_failed:"phone call could not be placed", voice_call_skipped:"no call: chat not open, no phone line"};
+const LANG = {en:"English", hinglish:"Hinglish", hi:"Hindi", ta:"Tamil", bn:"Bengali", te:"Telugu", kn:"Kannada", ml:"Malayalam", gu:"Gujarati", mr:"Marathi", pa:"Punjabi", or:"Odia"};
+const INTENT = {reschedule:"New delivery time", address:"Correct the address", pincode:"Correct the pincode", prepaid:"Pay online", no_cash:"Has no cash", dont_want:"Doesn't want it", not_ordered:"Says they never ordered it", discount:"Wants a discount or refund", stop:"STOP messages", abuse:"Abuse", human:"Wants a person", issue:"Reports a problem", status:"Asks where the order is", yes:"Yes", no:"No", offtopic:"Not understood / off topic"};
+const ACTION = {reattempt:"Book a re-attempt", address_update:"Update the address", prepaid:"Send a payment link (prepaid)", rto:"Return to the seller (RTO)", opt_out:"Stop all messages", close_politely:"Close politely, change nothing", hand_to_person:"Hand to a person", ask_again:"Ask the customer again", no_reply:"No reply: hand to the desk", handled_by_desk:"Handled by the desk",
+  reschedule:"Re-attempt", update_address:"Address change", convert_to_prepaid:"Switch to prepaid", mark_rto:"Return to seller", mark_opt_out:"Opt-out"};
+const DOUBT = {not_understood:"no rule matched and nothing else read it", read_by_ai:"read by the AI, not by a fixed rule", slot_from_ai:"the time of day came from the AI", ai_failed:"the AI was needed but did not answer", ai_off:"the AI was needed but is switched off", kept_from_ai:"looks like an address, so it was not sent to the AI", ai_unsure:"the AI was asked but added nothing usable", several_intents:"the message asks for more than one thing", no_date:"no day given yet", no_slot:"no time of day given yet", pincode_rejected:"we don't deliver to that pincode, or it is not a real one", address_incomplete:"part of the address is still missing"};
+const ENGINE = {rules:"Rules engine", gemini:"Gemini fallback", "rules+gemini":"Rules engine, time of day from Gemini"};
+const AI_STEP = {not_needed:"AI not needed: the rules read it", used:"The rules couldn't read it, so the AI did", slot:"The rules had the day, the AI added the time of day", failed:"AI asked, no answer; the rules' reading was kept", off:"AI needed but switched off", private:"Not sent to the AI: it may hold an address", unsure:"AI asked, nothing usable; the rules' reading was kept", agreed:"AI asked, the rules' reading was kept"};
+const TMS_STATUS = {applied:"Accepted", already_applied:"Already there, not written again", applied_response_lost:"Written; the answer was lost, so we checked the shipment", failed:"Failed"};
+const day = d => d ? new Date(d + "T12:00").toLocaleDateString([], {weekday:"short", day:"numeric", month:"short"}) : "";
+const lv = (cls, text) => `<span class="lv ${cls}">${esc(text)}</span>`;
+const doubts = l => l.length ? "Uncertain because: " + l.map(x => DOUBT[x] || nice(x)).join("; ") + "." : "One clear rule match, nothing missing.";
+let stepsOpen = false;
+function decisionPanel(v){
+  const none = t => `<span class="muted">${esc(t)}</span>`;
+  const intent = v.intents.map(i => INTENT[i] || nice(i)).join(" + ");
+  const cf = v.confirmation, t = v.tms, h = v.human, now = v.ai_now;
+  const confirmed = {confirmed: lv("yes", "Yes") + " " + esc(ACTION[cf.action] || "") + " · " + ago(cf.ts), waiting: lv("medium", "Waiting") + " asked the customer: " + esc(ACTION[cf.action] || ""),
+    by_desk: lv("none", "Not from the chat") + " booked by the desk (" + esc(cf.by) + ")", not_needed: lv("none", "Not needed") + " STOP takes effect at once", none: none("No, nothing has been confirmed")}[cf.status];
+  const resp = t.response ? Object.entries(t.response).filter(([, x]) => x != null && x !== false).map(([k, x]) => nice(k) + ": " + (typeof x === "object" ? Object.values(x).join(" ") : x)).join(" · ") : "";
+  const tms = t.status === "no_write" ? none("Nothing sent to the TMS") : lv(t.status === "failed" ? "bad" : "yes", TMS_STATUS[t.status] || nice(t.status)) + " " + esc(ACTION[t.action] || "")
+    + (t.http_status ? " HTTP " + esc(t.http_status) : "") + (t.error ? ` <code>${esc(t.error)}</code>` : "") + (resp ? `<br><code>${esc(resp)}</code>` : "") + (t.idempotency_key ? `<br>${none("Idempotency-Key " + t.idempotency_key)}` : "");
+  const human = !h.needed ? lv("none", "No") + (["resolved","opted_out","closed"].includes(v.outcome.state) ? " the agent finished this on its own" : " not so far; the customer's own yes is enough for a routine fix")
+    : {waiting: lv("bad", "Yes") + " waiting for the desk", in_progress: lv("medium", "Yes") + " with the desk now" + (h.by ? " (" + esc(h.by) + ")" : ""), done: lv("yes", "Yes") + " done" + (h.by ? " by " + esc(h.by) : "")}[h.status];
+  const model = now.status === "off" ? lv("none", "Off") + " no key set, rules only" : now.status === "failing" ? lv("bad", "Not answering") + " last call: " + esc(now.error) : lv("yes", "Available") + " " + esc(now.model);
+  return `<div class="card dec"><h3>AI decision transparency ${v.confidence ? lv(v.confidence, v.confidence + " confidence") : ""}</h3>
+    ${v.recorded ? "" : `<div class="note">This chat is from before decisions were recorded, so what the agent read is not shown. Nothing here is reconstructed.</div>`}
+    <h4>What the customer said</h4><dl class="kv">
+      <dt>Detected NDR reason</dt><dd>${esc(nice(v.reason).toLowerCase())}${v.courier_remark ? " " + none("courier wrote: " + v.courier_remark) : ""}</dd>
+      <dt>Original message</dt><dd>${v.message ? `<blockquote>${esc(v.message)}</blockquote>` : none("The customer has not replied yet")}</dd>
+      <dt>Detected language</dt><dd>${v.message ? esc(LANG[v.language] || v.language) : none((LANG[v.language] || v.language) + " (from the order, no reply yet)")}</dd></dl>
+    <h4>What the agent understood</h4><dl class="kv">
+      <dt>Extracted intent</dt><dd>${intent ? esc(intent) + (v.issue ? " · " + esc(WHY[v.issue] || nice(v.issue)) : "") : none("–")}</dd>
+      <dt>Date and slot</dt><dd>${v.date || v.slot ? esc([day(v.date) || "day not given", v.slot || "time not given"].join(" · ")) : none("None given")}</dd>
+      <dt>Confidence</dt><dd>${v.confidence ? lv(v.confidence, v.confidence) + `<br>${none(doubts(v.doubts))}` : none("–")}</dd>
+      <dt>Read by</dt><dd>${v.engine ? esc(ENGINE[v.engine]) + (v.model ? " · " + esc(v.model) : "") + `<br>${none(AI_STEP[v.ai] || "")}` : none("–")}</dd>
+      <dt>Model right now</dt><dd>${model}</dd></dl>
+    <h4>What happened</h4><dl class="kv">
+      <dt>Recommended action</dt><dd>${esc(ACTION[v.recommended] || nice(v.recommended))}</dd>
+      <dt>Customer confirmed</dt><dd>${confirmed}</dd>
+      <dt>TMS API response</dt><dd>${tms}</dd>
+      <dt>Why it escalated</dt><dd>${v.escalation ? esc(WHY[v.escalation.why] || nice(v.escalation.why)) + " · " + ago(v.escalation.ts) : none("It didn't")}</dd>
+      <dt>Human approval needed</dt><dd>${human}</dd>
+      <dt>Final outcome</dt><dd><span class="pill s-${esc(v.outcome.state)}">${esc(STATUS[v.outcome.state] || v.outcome.state)}</span> ${esc(ACTION[v.outcome.action] || nice(v.outcome.action))}</dd></dl>
+    ${v.steps.length ? `<details id="steps" ${stepsOpen ? "open" : ""}><summary>Every message and what the agent made of it (${v.steps.length})</summary><ol>${v.steps.map(s => `<li><b>${esc(s.text || "message not available")}</b><br>${lv(s.confidence, s.confidence)} ${esc(s.intents.map(i => INTENT[i] || nice(i)).join(" + "))}${s.date || s.slot ? " · " + esc([day(s.date), s.slot].filter(Boolean).join(" ")) : ""} · ${esc(LANG[s.language] || s.language)} · ${esc(ENGINE[s.engine])}
+      ${s.doubts.length ? `<br>${none(doubts(s.doubts))}` : ""}<br>${none((STATUS[s.from] || s.from) + " → " + (STATUS[s.to] || s.to) + (s.replied ? "" : " · the agent stayed silent"))}</li>`).join("")}</ol></details>` : ""}</div>`;
+}
 let selected = location.hash.slice(1) || null, lastWaiting = Infinity;
 
 function alertDesk(n){
@@ -198,6 +256,7 @@ async function show(){
   const d = await (await fetch("/api/ops/conversations/" + selected, {headers:H})).json();
   const c = d.conversation;
   const t = await (await fetch("/api/ops/shipments/" + encodeURIComponent(c.awb), {headers:H})).json();
+  const v = await (await fetch(`/api/ops/conversations/${selected}/decision`, {headers:H})).json();
   const tms = t.tms || {};
   const why = c.why_person && ["needs_person","human","handed_to_ops"].includes(c.state) ? `<div class="why">Needs a person: ${esc(WHY[c.why_person] || nice(c.why_person))}</div>` : "";
   $("detail").innerHTML = `
@@ -205,6 +264,7 @@ async function show(){
     <div class="sub">${esc(c.customer_name)} · ${esc(c.phone_masked)} · ${esc(c.item)} · ₹${esc(c.cod_amount)} COD · ${esc(c.language)} · <span class="pill s-${c.state}">${esc(STATUS[c.state] || c.state)}</span></div>
     ${why}${c.ai_summary ? `<div class="note ai"><b>AI brief:</b> ${esc(c.ai_summary)}</div>` : ""}${c.desk_note ? `<div class="note"><b>Desk note:</b> ${esc(c.desk_note)}</div>` : ""}
     <div class="card"><h3>Delivery tracking</h3><ol class="track">${t.stages.map(s => `<li class="${s.done?"done":""}"><b>${esc(s.label)}</b>${esc(s.detail)}</li>`).join("")}</ol></div>
+    ${decisionPanel(v)}
     <div class="two">
       <div class="card"><h3>Live TMS record ${t.tms_error ? '<span class="muted">(unreachable right now)</span>' : ""}
         ${t.pii_revealed ? '<span class="muted">· full address shown (logged)</span>' : `<button id="reveal" style="float:right;font-size:12px;padding:2px 8px">Show full address</button>`}</h3>
@@ -213,9 +273,10 @@ async function show(){
         <dt>Payment</dt><dd>${esc(tms.payment_mode || "–")}</dd><dt>Opted out</dt><dd>${tms.opted_out ? "yes" : "no"}</dd></dl>
         ${(tms.timeline||[]).length ? `<div class="tl" style="margin-top:8px">${tms.timeline.map(e => `<div>${e.at ? new Date(e.at).toLocaleString([], {dateStyle:"short", timeStyle:"short"}) : ""} · <b>${esc(e.event)}</b> ${esc(e.detail || "")}</div>`).join("")}</div>` : ""}
       </div>
-      <div class="card"><h3>Our timeline</h3><div class="tl">${d.timeline.map(e => `<div>${new Date(e.ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})} · <b>${esc(EVENT[e.kind] || nice(e.kind))}</b> ${e.detail && Object.keys(e.detail).length ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div></div>
+      <div class="card"><h3>Our timeline</h3><div class="tl">${d.timeline.filter(e => e.kind !== "decision").map(e => `<div>${new Date(e.ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})} · <b>${esc(EVENT[e.kind] || nice(e.kind))}</b> ${e.detail && Object.keys(e.detail).length ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div></div>
     </div>
     <div class="card"><h3>Conversation</h3><div class="msgs">${d.messages.map(m => `<div class="m ${m.sender.startsWith("human") ? "human" : m.sender}"><small>${esc(m.sender.replace("human:", "desk · "))} · ${new Date(m.ts).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</small>${esc(m.text)}</div>`).join("")}</div></div>`;
+  if ($("steps")) $("steps").ontoggle = e => stepsOpen = e.target.open;
   if ($("reveal")) $("reveal").onclick = async () => {
     const reason = prompt("Why do you need the full address? This is logged in the shipment's timeline.");
     if (!reason) return;

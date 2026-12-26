@@ -33,6 +33,9 @@ HINGLISH_WORDS = {
     "chahiye", "theek", "sahi", "toh", "lunga", "jao", "wapas",
     "kaun", "batao", "accha", "baar", "kyun", "bhaiya", "maine", "abhi", "band",
     "tum", "bekaar", "dimaag", "khao", "pehle", "phir", "nhi", "kyu", "ji", "aap",
+    "kisi", "insaan", "baat", "karao", "karna", "mera", "meri", "mere", "mujhe", "koi", "aaya", "aayega",
+    "lekin", "kab", "kahan", "raha", "rahi", "gaya", "liye", "yaar", "bhai", "kuch", "wala", "dena", "lena",
+    "hua", "hoga", "bolo", "matlab", "chalega", "milega", "wajah",
 }
 
 

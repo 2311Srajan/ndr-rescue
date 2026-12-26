@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
+from . import explain
 from .agent import Agent
 from .llm import make_llm
 from .phone import make_phone
@@ -302,6 +303,18 @@ _SIM = _j.load(open(Path(__file__).parent.parent / "config" / "sim_scripts.json"
 _SIM_LANG = {"en": "en", "hinglish": None, "hi": "hi", "ta": "ta"}
 
 
+# On a Saturday "tomorrow" is a Sunday, which has no delivery: the scripted customer asks for Monday.
+_AFTER_SUNDAY = {"en": ("tmrw", "day after tmrw"), "hinglish": ("kal ", "parso "),
+                 "hi": ("कल ", "परसों "), "ta": ("நாளை ", "நாளை மறுநாள் ")}
+
+
+def _sim_turns(turns: list[str], language: str) -> list[str]:
+    if agent.today().weekday() != 5:
+        return turns
+    old, new = _AFTER_SUNDAY[language]
+    return [t.replace(old, new) for t in turns]
+
+
 class SimBody(BaseModel):
     scenario: str = "reschedule"
     language: str = "en"
@@ -325,7 +338,7 @@ def demo_simulate(body: SimBody):
             ev = {**ev, "customer": {**ev["customer"], "preferred_language": _SIM_LANG[body.language]}}
             out = agent.start(ev["awb"], DEMO_KEY, ndr=ev, source="demo")
             return {"conversation_id": out["conversation_id"], "awb": ev["awb"],
-                    "turns": sc[body.language], "silent": not sc[body.language]}
+                    "turns": _sim_turns(sc[body.language], body.language), "silent": not sc[body.language]}
     raise HTTPException(409, "no fresh demo NDR found")
 
 
@@ -371,6 +384,29 @@ def ops_get(conv_id: str):
     tl = store.timeline(c["awb"])
     return {"conversation": c, "messages": msgs, "timeline": tl if show else _masked_events(tl),
             "pii_revealed": show}
+
+
+def _ai_now() -> dict:
+    """Is the model usable right now, going by its last answer? Nothing is called to find out."""
+    if agent.llm is None:
+        return {"status": "off", "model": None}
+    err = getattr(agent.llm, "last_error", None)
+    return {"status": "failing" if err else "on", "model": agent.llm.describe(), "error": err}
+
+
+@app.get("/api/ops/conversations/{conv_id}/decision", dependencies=[Depends(require_ops)])
+def ops_decision(conv_id: str):
+    """The AI Decision Transparency panel: what was read, how sure, who decided, what the TMS said."""
+    c = store.get_conv(conv_id)
+    if not c:
+        raise HTTPException(404)
+    v = explain.view(c, store.messages(conv_id), store.timeline(c["awb"]), _ai_now())
+    if not _revealed(c["awb"]):
+        v["message"] = mask_desk(v["message"]) if v["message"] else None
+        v["courier_remark"] = mask_desk(v["courier_remark"]) if v["courier_remark"] else None
+        v["steps"] = [{**s, "text": mask_desk(s["text"]) if s["text"] else None} for s in v["steps"]]
+        v["tms"] = mask_record(v["tms"])
+    return v
 
 
 class RevealBody(BaseModel):
@@ -435,7 +471,9 @@ def _mask_tms(tms: dict) -> dict:
 @app.get("/api/ops/activity", dependencies=[Depends(require_ops)])
 def ops_activity(limit: int = 25):
     """Live feed for the console: the latest events across all shipments."""
-    return _masked_events(store.recent_events(min(limit, 100)))
+    n = min(limit, 100)
+    events = [e for e in store.recent_events(3 * n) if e["kind"] != "decision"]  # shown in its own panel
+    return _masked_events(events[:n])
 
 
 STAGES = [("failed", "Delivery failed"), ("contacted", "Customer contacted"),

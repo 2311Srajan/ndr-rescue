@@ -22,6 +22,7 @@ from . import convid
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
+from . import explain
 from . import templates as tpl
 from .nlu import Parse, parse, valid_pincode_format
 from .store import Store, hash_phone, mask_phone
@@ -154,9 +155,8 @@ class Agent:
         self.store.event(awb, conv_id, "customer_message", {"chars": len(text), "channel": channel})
 
         state = conv["state"]
-        if state in ("opted_out",):
-            return {"messages": []}
-        if conv["human_takeover"]:
+        if state in ("opted_out",) or conv["human_takeover"]:
+            self._explain(conv, parse(text), None, "not_needed", False)  # read, but the bot stays silent
             return {"messages": []}
         if state == "needs_person":
             p = parse(text)
@@ -164,6 +164,7 @@ class Agent:
                 pass  # STOP still wins below
             else:
                 self.store.event(awb, conv_id, "customer_message_while_waiting")
+                self._explain(conv, p, None, "not_needed", True)
                 last = [m for m in self.store.messages(conv_id) if m["sender"] == "agent"]
                 note = self._render("waiting_person", conv)
                 if last and last[-1]["text"] == note:
@@ -172,13 +173,20 @@ class Agent:
                 return {"messages": [{"text": note}]}
 
         p = parse(text)
+        before, by_rules, ai_step = conv, set(p.intents), "not_needed"
+        if not self.llm and (_needs_llm(p, conv) and not _asks_who(text) or _slot_unclear(p, text)):
+            ai_step = "off"
+        elif p.address_like and p.intents == {"offtopic"}:
+            ai_step = "private"
         if self.llm and _needs_llm(p, conv) and not _asks_who(text):
             ai = self.llm.enrich(p, text, conv)
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            ai_step = "used" if ai is not None else "failed" if getattr(self.llm, "last_error", None) else "unsure"
             if ai is not None and p.has("no_cash") and not (
                     ai.has("prepaid", "dont_want", "discount") or (ai.has("reschedule") and _new_info(ai))):
                 ai = None  # we did read "no cash"; an answer that adds nothing must not hide it
+                ai_step = "agreed"
             if ai is not None:
                 p = ai
                 self.store.event(awb, conv_id, "understood_by_ai",
@@ -189,7 +197,9 @@ class Agent:
             ai = self.llm.enrich(p, text, conv)
             self.store.update_conv(conv_id, llm_calls=(conv["llm_calls"] or 0) + 1,
                                    llm_cost_inr=(conv["llm_cost_inr"] or 0) + self.llm.last_cost_inr)
+            ai_step = "failed" if ai is None and getattr(self.llm, "last_error", None) else "unsure"
             if ai is not None and ai.intents == {"reschedule"} and ai.slot:
+                ai_step = "slot"
                 p.slot = ai.slot
                 self.store.event(awb, conv_id, "understood_by_ai",
                                  {"intent": "slot", "slot": ai.slot, "language": p.language})
@@ -204,9 +214,23 @@ class Agent:
                 self.store.update_conv(conv_id, misses=0)
             conv = self.store.get_conv(conv_id)
         replies = self._decide(conv, p)
+        self._explain(before, p, by_rules, ai_step, bool(replies))
         for r in replies:
             self._send(conv_id, awb, r)
         return {"messages": [{"text": r} for r in replies]}
+
+    def _explain(self, before: dict, p: Parse, by_rules: Optional[set], ai_step: str, replied: bool) -> None:
+        """Record what was read and decided, for the desk's transparency panel (see explain.py).
+        It only looks: a problem here must never cost the customer an answer."""
+        try:
+            cid = before["id"]
+            n = sum(1 for m in self.store.messages(cid) if m["sender"] == "customer")
+            model = getattr(self.llm, "last_model", None) or getattr(self.llm, "model", None)
+            self.store.event(before["awb"], cid, "decision", explain.record(
+                p, p.intents if by_rules is None else by_rules, ai_step, model, before,
+                self.store.get_conv(cid), self.today(), n, replied))
+        except Exception as e:
+            log.warning("decision not recorded: %s", type(e).__name__)
 
     # ------------------------------------------------------------------ logic
     def _decide(self, conv: dict, p: Parse) -> list[str]:
@@ -216,8 +240,10 @@ class Agent:
         if p.has("stop"):
             self.store.opt_out(conv["phone_hash"])
             try:
-                self.tms_for_key(conv["tms_key"]).opt_out(awb)
-                self.store.event(awb, cid, "tms_opt_out")
+                res = self.tms_for_key(conv["tms_key"]).opt_out(awb) or {}
+                self.store.event(awb, cid, "tms_opt_out", {
+                    "status": res.get("status"), "idempotency_key": res.get("idempotency_key"),
+                    "response": explain.tms_fields(res.get("result"))})
             except TMSError as e:
                 self.store.event(awb, cid, "tms_opt_out_failed", {"error": str(e)})
             self.store.update_conv(cid, state="opted_out", pending=None,
@@ -274,10 +300,10 @@ class Agent:
         # 4. Answer to a confirmation question.
         if conv["state"] == "awaiting_confirm" and pending:
             if p.intents == {"yes"} or (p.has("yes") and not _new_info(p)):
-                return self._commit(conv, pending)
+                return self._confirmed(conv, pending)
             if p.affirms and (pending["action"], *p.intents) in (
                     ("prepaid", "prepaid"), ("rto", "dont_want"), ("rto", "not_ordered")):
-                return self._commit(conv, pending)  # "haan bhejo link", "yes, cancel it"
+                return self._confirmed(conv, pending)  # "haan bhejo link", "yes, cancel it"
             if p.has("no") and not _new_info(p):
                 self.store.update_conv(cid, state="awaiting_details", pending=None)
                 return [self._render("not_confirmed", conv)]
@@ -427,6 +453,10 @@ class Agent:
             return [self._render("confirm_prepaid", conv)]
         return [self._render("confirm_rto", conv)]
 
+    def _confirmed(self, conv: dict, draft: dict) -> list[str]:
+        self.store.event(conv["awb"], conv["id"], "customer_confirmed", {"action": draft["action"]})
+        return self._commit(conv, draft)
+
     def _commit(self, conv: dict, draft: dict) -> list[str]:
         """Write the confirmed outcome to the TMS exactly once."""
         a = draft["action"]
@@ -461,7 +491,8 @@ class Agent:
             return [self._render("write_failed", conv)]
         self.store.event(conv["awb"], conv["id"], "tms_write_ok",
                          {"action": call[0], "status": res["status"],
-                          "idempotency_key": res["idempotency_key"]})
+                          "idempotency_key": res["idempotency_key"],
+                          "response": explain.tms_fields(res.get("result"))})
         self.store.update_conv(conv["id"], state="resolved", pending=None, outcome=draft,
                                resolved_at=_now())
         if a == "reattempt":

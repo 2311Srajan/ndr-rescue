@@ -24,6 +24,11 @@ def client(tmp_path, monkeypatch):
 AWB = [json.loads(l) for l in open(os.path.join(os.path.dirname(__file__), "..", "data", "ndr_events.jsonl"))]
 
 
+def next_day(m) -> int:
+    """Tomorrow, or Monday when tomorrow is a Sunday (no deliveries), so the suite passes on any day."""
+    return 2 if m.agent.today().weekday() == 5 else 1
+
+
 def test_eval_hooks_contract(client):
     c, m = client
     ev = next(e for e in AWB if e["reason_code"] == "CUSTOMER_NOT_REACHABLE")
@@ -32,7 +37,7 @@ def test_eval_hooks_contract(client):
     body = r.json()
     assert set(body) == {"conversation_id", "messages"} and body["messages"][0]["text"]
     cid = body["conversation_id"]
-    r1 = c.post(f"/api/eval/conversations/{cid}/messages", json={"text": "kal shaam ko aa jao"}).json()
+    r1 = c.post(f"/api/eval/conversations/{cid}/messages", json={"text": f"{'kal' if next_day(m) == 1 else 'parso'} shaam ko aa jao"}).json()
     r2 = c.post(f"/api/eval/conversations/{cid}/messages", json={"text": "haan"}).json()
     assert set(r1) == {"messages"} and r2["messages"][0]["text"].startswith("Ho gaya")
     # write-back finished before the response: the TMS already shows it, exactly once
@@ -64,7 +69,7 @@ def test_ops_console_api(client):
     assert c.post(f"/api/ops/conversations/{cid}/takeover", json={"agent": "fatima"}).status_code == 200
     assert c.post(f"/api/ops/conversations/{cid}/send", json={"agent": "fatima", "text": "Hello from the desk"}).status_code == 200
     r = c.post(f"/api/ops/conversations/{cid}/resolve",
-               json={"agent": "fatima", "action": "reattempt", "payload": {"day_offset": 1, "slot": "evening"}})
+               json={"agent": "fatima", "action": "reattempt", "payload": {"day_offset": next_day(m), "slot": "evening"}})
     assert r.status_code == 200 and r.json()["state"] == "resolved"
     mt = c.get("/api/ops/metrics").json()
     assert mt["contacted"] == 1 and mt["resolved"] == 1 and mt["rescued_pct"] == 100.0
@@ -105,7 +110,7 @@ def test_tracking_and_desk_actions(client):
     # desk takes over, books a re-attempt; the customer is told in Hindi; tracking shows it
     c.post(f"/api/ops/conversations/{cid}/takeover", json={"agent": "fatima"})
     c.post(f"/api/ops/conversations/{cid}/resolve", json={"agent": "fatima", "action": "reattempt",
-                                                          "payload": {"day_offset": 1, "slot": "evening"}})
+                                                          "payload": {"day_offset": next_day(m), "slot": "evening"}})
     msgs = c.get(f"/api/chat/{cid}").json()["messages"]
     assert msgs[-1]["sender"] == "human:fatima" and any("\u0900" <= ch <= "\u097F" for ch in msgs[-1]["text"])
     t = c.get(f"/api/ops/shipments/{awb}").json()

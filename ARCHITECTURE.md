@@ -59,7 +59,7 @@ flowchart LR
 |---|---|---|
 | `conversations` | `id` (encrypted AWB + TMS key, so it can be rebuilt after a restart), `awb`, `reason_code`, `language`, `state`, `call_state` (ringing / phone_ringing / active / ended / declined / missed), `ai_summary`, `why_person`, `pending` (JSON draft outcome), `outcome` (JSON), `human_takeover`, `created_at`, `resolved_at`, `msgs_sent`, `llm_calls`, `llm_cost_inr` | Phone is stored only as a hash and a masked form (`XXXXXX1521`) |
 | `messages` | `conv_id`, `ts`, `sender` (`agent` / `customer` / `human:<name>`), `text` | Full chat for the console |
-| `timeline` | `awb`, `conv_id`, `ts`, `kind`, `detail` (JSON) | `ndr_received`, `customer_message`, `pincode_rejected`, `tms_write_attempt`, `tms_write_ok`, `tms_write_failed`, `reminder_sent`, `handed_to_ops`, `human_takeover`, … |
+| `timeline` | `awb`, `conv_id`, `ts`, `kind`, `detail` (JSON) | `ndr_received`, `customer_message`, `pincode_rejected`, `decision` (what was read, by which engine, how sure, what it led to; no message text), `customer_confirmed`, `tms_write_attempt`, `tms_write_ok`, `tms_write_failed`, `reminder_sent`, `handed_to_ops`, `human_takeover`, … |
 | `optouts` | `phone_hash` | Checked before every new conversation |
 
 Conversation states: `awaiting_details` → `awaiting_confirm` → `resolved`, or `closed` (abuse), `opted_out` (STOP), `handed_to_ops` (no reply after one reminder, a write that could not be confirmed, or a brand rule), `human` (desk took over).
