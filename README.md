@@ -124,6 +124,28 @@ A perfect score on the samples proves little on its own, so on 22 Dec I wrote 79
 - **This gap is why there is an AI step.** 16 of the 21 `blind3` misses contained a message the rules marked "not understood", which is what goes to the LLM when a key is set. The next section measures what that step adds.
 - **A serious bug found this way:** "incorrect", "that's not right" and "ठीक नहीं है" contain a yes-word and were read as a yes, so the agent booked what the customer had just rejected. Negation now always wins, the LLM cannot override it, and tests cover it.
 
+### 750 generated chats, nine measures (`python -m eval.suite`, 26 Dec)
+A coverage and regression check, **not independent accuracy**: the chats are built from templates by the AI coding assistant, which has read the rules. The rules were frozen (commit `64dacb2`) before the chats were written. 100 of the 750 are ambiguous ("kal ya parso", "ok wait", "no don't cancel, come tomorrow").
+
+| Measure (rules only) | First run | After the fixes it led to |
+|---|---|---|
+| Intent accuracy | 680/716 (95.0%) | 716/716 |
+| Outcome accuracy | 700/750 (93.3%) | 750/750 |
+| Wrong write-back rate | **8/750 (1.1%)** | 0/750 |
+| Duplicate write rate | 0/750 | 0/750 |
+| Language accuracy | 1326/1366 (97.1%) | 1328/1366 (97.2%) |
+| Escalation precision / recall | 86/86 / 86/90 | 90/90 / 90/90 |
+| AI fallback failure rate | not measured (no AI in this run) | not measured |
+| Average latency, agent only | 7 ms | 7 ms |
+| Cost per successful recovery | ₹0.64 | ₹0.61 |
+
+- **The right column proves only that those bugs are gone**, because the set was used to find them. Four of the 36 intent misses were wrong labels in the test ("cancel it" labelled as a new time); those labels were corrected.
+- **What it found:** "Hello, STOP" was not taken as an opt-out; "is that right?", "ok wait" and "sahi hai kya?" were taken as a yes and booked; "no don't cancel, come tomorrow" returned the parcel; "good morning" was read as a morning slot. All fixed as general rules, with tests for the opposite cases ("bus stop ke paas").
+- Latency has no network in it (the test TMS runs in memory). Add `--ai` for rules + Gemini, `--flaky` for a TMS that fails.
+
+### The independent number: a sealed, human-written set (not collected yet)
+Nothing above is independent accuracy. `data/human/` holds 22 situation cards for people who haven't seen the code, and `eval/human.py`, which freezes their answers with a hash and scores them. **The tool decides what may be called independent:** only the first run, and only if the agent's code hasn't changed since the set was sealed. Every other run is logged as not independent. No human chats have been collected yet, so we don't quote a number.
+
 ### What does the AI add? (measured on the live app, 25 Dec)
 `blind4` and `blind5` hold customers who say what they want indirectly: "office se chhut ke hi mil paunga kal", "my wallet is empty but my bank app works". We played them through the live app's eval hooks (Gemini Flash-Lite, the built-in flaky TMS) and compared the TMS record with the right answer.
 
@@ -184,7 +206,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 292 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 337 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.

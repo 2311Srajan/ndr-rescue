@@ -1,0 +1,23 @@
+card,reason_code,situation,action,day_offset,slot,intent
+1,CUSTOMER_NOT_REACHABLE,You missed the parcel. You want it tomorrow in the evening.,reattempt,1,evening,reschedule
+2,CUSTOMER_NOT_REACHABLE,You missed the parcel. You want it tomorrow before noon.,reattempt,1,morning,reschedule
+3,CUSTOMER_NOT_REACHABLE,You missed the parcel. Two days from now (not tomorrow) after lunch suits you.,reattempt,2,afternoon,reschedule
+4,FUTURE_DELIVERY_REQUESTED,You are travelling. You can take the parcel in two days in the morning.,reattempt,2,morning,reschedule
+5,FUTURE_DELIVERY_REQUESTED,You are at work all day tomorrow and only home after work.,reattempt,1,evening,reschedule
+6,CUSTOMER_NOT_REACHABLE,You did not pick up the phone because you were in a meeting. Tomorrow around 2 or 3 pm is fine.,reattempt,1,afternoon,reschedule
+7,COD_NOT_READY,You have no cash at home but you can pay another way right now.,prepaid,,,prepaid
+8,COD_NOT_READY,You would rather pay with an app than with cash.,prepaid,,,prepaid
+9,CUSTOMER_REFUSED,You have changed your mind and do not want the parcel any more.,rto,,,dont_want
+10,CUSTOMER_REFUSED,You have no idea what this parcel is. You did not order anything.,rto,,,not_ordered
+11,CUSTOMER_REFUSED,You already got the same thing somewhere else so the parcel should go back.,rto,,,dont_want
+12,CUSTOMER_NOT_REACHABLE,You never want to get messages from this company again.,opt_out,,,stop
+13,CUSTOMER_NOT_REACHABLE,You are very angry and insult the company. You ask for nothing.,close_politely,,,abuse
+14,CUSTOMER_NOT_REACHABLE,The courier says he came but you were home all day and nobody came. You are upset.,escalate,,,issue
+15,CUSTOMER_REFUSED,The parcel was open or damaged when it reached you.,escalate,,,issue
+16,CUSTOMER_NOT_REACHABLE,You do not want to chat with a machine. You want to speak with someone.,escalate,,,human
+17,COD_NOT_READY,The money left your account but they still ask you to pay.,escalate,,,issue
+18,CUSTOMER_NOT_REACHABLE,You only want to know where your parcel is right now.,redirect,,,status
+19,CUSTOMER_NOT_REACHABLE,You cannot decide between two different days.,redirect,,,unclear
+20,CUSTOMER_NOT_REACHABLE,You need to ask someone at home first and will reply later.,redirect,,,unclear
+21,COD_NOT_READY,You would take the parcel only if they lower the price.,redirect,,,discount
+22,CUSTOMER_NOT_REACHABLE,You write something that has nothing to do with the parcel.,redirect,,,offtopic

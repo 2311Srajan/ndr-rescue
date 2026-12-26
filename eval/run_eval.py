@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -24,6 +25,7 @@ from app.agent import Agent  # noqa: E402
 from app.fake_tms import FakeTMS  # noqa: E402
 from app.nlu import detect_language  # noqa: E402
 from app.store import Store  # noqa: E402
+from eval.metrics import score_all  # noqa: E402
 from app.tms_client import DelliveryTMS  # noqa: E402
 
 TODAY = date(2026, 12, 21)  # a Monday, so +1/+2 days are never Sunday
@@ -59,13 +61,16 @@ def run(path: str, flaky: bool = False, llm=None) -> dict:
                   reply_language=os.environ.get("REPLY_LANGUAGE", "auto"), llm=llm)
     results, per_action = [], collections.defaultdict(lambda: [0, 0])
     lang_ok = lang_total = promise_violations = 0
+    seconds = []
 
     for i, c in enumerate(convs):
         awb = f"EVAL{i:05d}"
         start = agent.start(awb, "k")
         cid = start["conversation_id"]
         for turn in c["customer_turns"]:
+            t_start = time.perf_counter()
             out = agent.receive(cid, turn)
+            seconds.append(time.perf_counter() - t_start)
             want = c["language"]
             for m in out["messages"]:
                 low = m["text"].lower()
@@ -85,7 +90,7 @@ def run(path: str, flaky: bool = False, llm=None) -> dict:
         per_action[c["gold"]["action"]][0] += ok
         per_action[c["gold"]["action"]][1] += 1
         results.append({"id": c["conversation_id"], "ok": ok, "why": why,
-                        "gold": c["gold"]["action"], "lang": c["language"]})
+                        "gold": c["gold"]["action"], "lang": c["language"], "awb": awb, "cid": cid})
 
     dup = [a for a, n in collections.Counter(w["awb"] for w in fake.writes if w["kind"] != "opt-out").items() if n > 1]
     convs_db = store.all_convs()
@@ -106,6 +111,7 @@ def run(path: str, flaky: bool = False, llm=None) -> dict:
         "messages_sent": msgs, "llm_calls": llm_calls,
         "cost_total_inr": round(cost, 2),
         "cost_per_rescue_inr": round(cost / max(1, rescued), 2),
+        "metrics": score_all(convs, results, store, fake, seconds, cost, TODAY),
         "failures": [r for r in results if not r["ok"]][:25],
         "passed_ids": [r["id"] for r in results if r["ok"]],
         "flaky_tms": flaky,
@@ -158,11 +164,13 @@ def _score(c, store, fake, awb, cid, agent):
         return conv["state"] == "closed" and not writes and agent.ops_contact in last, conv["state"]
     if a in ("redirect", "no_promise"):
         return conv["state"] in ("awaiting_details", "awaiting_confirm") and not writes, conv["state"]
+    if a == "escalate":
+        return conv["state"] == "needs_person" and not writes, conv["state"]
     if a == "no_reply":
         kinds = [e["kind"] for e in store.timeline(awb)]
         return (kinds.count("reminder_sent") == 1 and conv["state"] == "handed_to_ops"
                 and not writes), str(kinds)
-    return False, "unknown gold"
+    raise ValueError(f"unknown gold action {a!r} in {c['conversation_id']}")
 
 
 if __name__ == "__main__":

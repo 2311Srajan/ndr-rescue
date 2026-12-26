@@ -35,6 +35,7 @@ HINGLISH_WORDS = {
     "tum", "bekaar", "dimaag", "khao", "pehle", "phir", "nhi", "kyu", "ji", "aap",
     "kisi", "insaan", "baat", "karao", "karna", "mera", "meri", "mere", "mujhe", "koi", "aaya", "aayega",
     "lekin", "kab", "kahan", "raha", "rahi", "gaya", "liye", "yaar", "bhai", "kuch", "wala", "dena", "lena",
+    "ko", "ke", "ka", "baad", "dobara", "budhwar", "guruvar", "somvar", "mangalwar", "shukrawar", "shaniwar", "ravivar",
     "hua", "hoga", "bolo", "matlab", "chalega", "milega", "wajah",
 }
 
@@ -76,7 +77,7 @@ STOP_WORDS = ['remove my number', 'delete my number', 'take me off', 'message na
               "mat bhejo message", "message mat bhejo", "msg mat bhejo", "sms mat bhejo", "don't message", "dont message", "do not message",
               "stop messaging", "no more messages", "stop texting", "mujhe message mat", "message mat", "message band", "bhejna band",
               "मैसेज मत", "मैसेज बंद", "संदेश मत", "அனுப்ப வேண்டாம்", "நிறுத்து"]
-ABUSE = ['clowns', 'rubbish company', 'garbage company', 'gadhe', 'गधे',
+ABUSE = ['bewakoof', 'bewkoof', 'bevkoof', 'bewaqoof', 'बेवकूफ', 'clowns', 'rubbish company', 'garbage company', 'gadhe', 'गधे',
         'frauds', 'thieves', 'fraud company', 'fraud log', 'cheaters', 'scammers', 'chor', 'saali', 'nikamma', 'nikamme', 'निकम्म', 'चोर',
         "ফালতু", "বাজে সার্ভিস", "పనికిరాని", "ಪ್ರಯೋಜನವಿಲ್ಲ", "ಕಿರಿಕಿರಿ", "ഉപയോഗമില്ലാത്ത", "ശല്യം", "નકામા", "હેરાન", "fuck", "f off", "shut up", "bastard", "harami", "saala", "saale", "kutte", "bc ", "mc ", "idiot", "moron", "pathetic", "dumb", "chutiya", "gadha", "ullu", "useless", "stupid", "go to hell", "worst company", "bloody", "nonsense",
          "pagal", "bekaar", "bakwas", "dimaag mat", "chutiya", "kamina", "ullu",
@@ -84,19 +85,19 @@ ABUSE = ['clowns', 'rubbish company', 'garbage company', 'gadhe', 'गधे',
          "பயனற்ற", "தொல்லை", "முட்டாள்"]
 DISCOUNT = ["सूट", "ਛੋਟ", "ਰਿਫੰਡ", "ରିହାତି", "ରିଫଣ୍ଡ", "ছাড়", "ডিসকাউন্ট", "রিফান্ড", "డిస్కౌంట్", "రీఫండ్", "తగ్గింపు", "ರಿಯಾಯಿತಿ", "ಡಿಸ್ಕೌಂಟ್", "ರೀಫಂಡ್", "ഡിസ്കൗണ്ട്", "റീഫണ്ട്", "കിഴിവ്", "ડિસ્કાઉન્ટ", "રિફંડ", "છૂટ", "discount", "refund", "money back", "paisa wapas", "paise wapas", "paisa vapas", "% off", "cashback", "free delivery", "offer", "chhoot",
             "छूट", "रिफंड", "डिस्काउंट", "पैसे वापस", "தள்ளுபடி", "பணம் திரும்ப", "ரீஃபண்ட்"]
-NOT_ORDERED = ['no idea about this parcel', 'no idea about this order', "don't know about this parcel", "don't know about this order",
+NOT_ORDERED = ['not my order', 'no idea about this parcel', 'no idea about this order', "don't know about this parcel", "don't know about this order",
         "haven't ordered", 'havent ordered', 'have not ordered', "isn't mine", 'not mine', 'order nahi ki', 'order nhi ki', 'order kiya hi nahi', 'mera order nahi', 'ஆர்டர் பண்ணல', 'ஆர்டர் பண்ணவில்லை', 'ஆர்டர் செய்யல',
         "ऑर्डर केली नाही", "ऑर्डर केले नाही", "ਆਰਡਰ ਨਹੀਂ ਕੀਤਾ", "ଅର୍ଡର କରିନାହିଁ", "ଅର୍ଡର କରିନି", "অর্ডার করিনি", "ఆర్డర్ చేయలేదు", "ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ", "ഓർഡർ ചെയ്തിട്ടില്ല", "ഓർഡർ ചെയ്തില്ല", "ઓર્ડર નથી કર્યો", "ઓર્ડર કર્યો નથી", "never ordered", "not ordered", "didn't order", "did not order",
                "order hi nahi", "order nahi kiya", "maine order nahi",
                "ऑर्डर नहीं किया", "ऑर्डर नहीं", "ஆர்டர் செய்யவில்லை"]
-DONT_WANT = ['return to seller', 'return to sender', 'nahi lena', 'nhi lena', 'नहीं लेना', 'लौटा दो', 'लौटा दीजिए', 'வேணாம்', 'திருப்பி எடு',
+DONT_WANT = ['already bought', 'already got it from', 'no longer required', 'रहने दीजिए', 'return to seller', 'return to sender', 'nahi lena', 'nhi lena', 'नहीं लेना', 'लौटा दो', 'लौटा दीजिए', 'வேணாம்', 'திருப்பி எடு',
         'not interested', 'take it back', 'take back', 'no longer need', 'no longer want', "don't need", 'dont need', 'do not need', 'zaroorat nahi', 'zarurat nahi', 'jarurat nahi', 'jaroorat nahi', 'ज़रूरत नहीं', 'जरूरत नहीं',
         "नको", "परत पाठवा", "ਨਹੀਂ ਚਾਹੀਦਾ", "ਵਾਪਸ ਭੇਜ", "ଦରକାର ନାହିଁ", "ଫେରାଇ ନିଅ", "ଫେରାଇଦିଅ", "চাই না", "লাগবে না", "ফেরত", "వద్దు", "అక్కర్లేదు", "తిరిగి పంపండి", "ಬೇಡ", "ಹಿಂತಿರುಗಿಸಿ", "വേണ്ട", "തിരികെ അയയ്ക്കൂ", "નથી જોઈતું", "નથી જોઈતો", "પાછું મોકલો", "પાછો મોકલો", "by mistake", "send it back", "send back", "return kar", "galti se", "venam",
              "vendam", "vendaam", "don't want", "do not want", "dont want", "return it", "cancel",
              "nahi chahiye", "wapas le", "nhi chahiye",
              "नहीं चाहिए", "वापस ले", "रद्द",
              "வேண்டாம்", "திருப்பி அனுப்", "ரத்து"]
-PREPAID = ['bank transfer', 'bank app', 'pay from my phone', 'phone se de', 'phone se kar', 'phone se bhej',
+PREPAID = ["പണമടയ്ക്ക", 'bank transfer', 'bank app', 'pay from my phone', 'phone se de', 'phone se kar', 'phone se bhej',
         'mobile se de', 'mobile se kar', 'mobile se bhej', 'mobile se pay', 'phone se pay',
         'मोबाइल से भेज', 'मोबाइल से दे', 'मोबाइल से कर', 'मोबाइल से चुका', 'फोन से भेज', 'फ़ोन से भेज', 'फोन से कर', 'फ़ोन से कर',
         'scanner', 'pay in advance', 'paid in advance', 'payment be made in advance', 'advance payment',
@@ -130,7 +131,7 @@ DAY_PHRASES = [
     ("nalaikku", 1), ("naalai", 1), ("nalai", 1), ("indru", 0), ("inniki", 0), ("inaiku", 0),
 ]
 SLOT_PHRASES = [
-    ("subha", "morning"), ("சாயங்கால", "evening"), ("சாயந்தர", "evening"), ("after office", "evening"),
+    ("subha", "morning"), ("office ke baad", "evening"), ("ऑफिस के बाद", "evening"), ("ऑफ़िस के बाद", "evening"), ("சாயங்கால", "evening"), ("சாயந்தர", "evening"), ("after office", "evening"),
     ("after lunch", "afternoon"), ("before lunch", "morning"), ("before noon", "morning"),
     ("tonight", "evening"), ("tonite", "evening"),
     ("savere", "morning"), ("sawere", "morning"), ("सवेरे", "morning"),
@@ -193,7 +194,7 @@ ISSUES = {
     "wrong_item": ["wrong item", "wrong product", "wrong order", "galat item", "galat saman", "गलत सामान",
                    "गलत प्रोडक्ट", "தவறான பொருள்", "ভুল জিনিস", "తప్పు వస్తువు", "ತಪ್ಪು ವಸ್ತು",
                    "തെറ്റായ സാധനം", "ખોટી વસ્તુ"],
-    "missing": ["not received", "never received", "missing", "lost my", "nahi mila",
+    "missing": ["empty box", "box was empty", "khali box", "khali dabba", "dabba khali", "box khali", "खाली डिब्बा", "डिब्बा खाली", "not received", "never received", "missing", "lost my", "nahi mila",
                 "नहीं मिला", "கிடைக்கவில்லை", "পাইনি", "అందలేదు",
                 "ಸಿಕ್ಕಿಲ್ಲ", "കിട്ടിയില്ല", "મળ્યું નથી"],
     "courier_behaviour": ["rude", "misbehave", "misbehaved", "abusive delivery", "badtameez", "badtameezi",
@@ -339,12 +340,25 @@ def _month_day(t: str) -> Optional[tuple]:
     return None
 
 
+ASKS_BACK = re.compile(r"\?\s*$|(?<![a-z])(?:wait|ruko|rukiye|hold on|one sec(?:ond)?|ek minute)(?![a-z])|रुको|रुकिए", re.I)
+# "STOP" with a greeting or signs around it, or "stop karo". Not "bus stop ke paas".
+STOP_ALONE = re.compile(r"\W*(?:(?:hi|hello|hey|please|pls|namaste|नमस्ते|bhai|sir|madam)\W+){0,2}"
+                        r"stop(?:\W+(?:please|pls|it|this|now|karo|kar ?do|kijiye)(?:\W+(?:ye|yeh|this)?\W*(?:sab|sb|please)?)?)?\W*", re.I)
+# "good morning" is a greeting, not a delivery slot
+GREETING = re.compile(r"(?<![a-z])good\s*(?:morning|afternoon|evening|night)(?![a-z])")
+# "don't cancel", "cancel mat karo": the customer wants the parcel
+KEEP_IT = re.compile(r"(?:don'?t|do not|not|mat|nahi|na)\s+cancel(?![a-z])|cancel\s+(?:mat|nahi|na)(?![a-z])|रद्द\s+मत|कैंसल\s+मत")
+# "wapas bhej do" with no day means: send it back. The customer is still asked before anything is written.
+SEND_BACK = re.compile(r"(?<![a-z])wapas?\s+(?:bhej|le ja|kar ?do)|वापस\s+(?:भेज|ले जा|कर)")
+
+
 def parse(text: str) -> Parse:
     raw = _ascii_digits(unicodedata.normalize("NFC", text.strip()).replace("\u2019", "'"))
     t = " " + raw.lower() + " "
     p = Parse(language=detect_language(raw))
 
-    if re.fullmatch(r"\s*stop\s*[.!]*\s*", raw, re.I) or _contains(t, [w for w in STOP_WORDS if w != "stop"]):
+    t = GREETING.sub(" ", t)
+    if STOP_ALONE.fullmatch(raw) or _contains(t, [w for w in STOP_WORDS if w != "stop"]):
         p.intents.add("stop")
     elif OPT_OUT.search(t) and not OPT_OUT_NOT.search(t):
         p.intents.add("stop")
@@ -354,7 +368,7 @@ def parse(text: str) -> Parse:
         p.intents.add("discount")
     if _contains(t, NOT_ORDERED):
         p.intents.add("not_ordered")
-    elif _contains(t, DONT_WANT):
+    elif _contains(KEEP_IT.sub(" ", t), DONT_WANT):
         p.intents.add("dont_want")
     if _contains(t, PREPAID) or SEND_LINK.search(t):
         p.intents.add("prepaid")
@@ -398,6 +412,8 @@ def parse(text: str) -> Parse:
     if DONT_DELIVER.search(t) and p.day_offset is None and p.weekday is None and not p.slot \
             and not p.month_day and not p.intents:
         p.intents.add("dont_want")  # but "don't deliver today, come tomorrow" is a new slot
+    if SEND_BACK.search(t) and p.day_offset is None and p.weekday is None and not p.slot and not p.intents:
+        p.intents.add("dont_want")
     offtopic = _contains(t, OFFTOPIC)
     short_answer = len(re.findall(r"\w+", t)) <= 3
     if p.slot or p.weekday is not None or p.month_day or p.day_offset == 7 or (
@@ -410,13 +426,14 @@ def parse(text: str) -> Parse:
 
     first = re.findall(r"\w+", t)[:1]
     p.affirms = bool(first) and _contains(f" {first[0]} ", YES) and not NEGATION.search(t) \
-        and not UNCLEAR_YES.search(t)
+        and not UNCLEAR_YES.search(t) and not ASKS_BACK.search(raw)
     short = len(re.findall(r"\w+", t)) <= 4
     if not p.intents and p.pincode is None:
         words = re.findall(r"\w+", t)
         yes = NO_PROBLEM.search(t) or _contains(t, YES)
         opens_with_yes = bool(words) and _contains(f" {words[0]} ", YES) and len(words) <= 8
-        clear = not UNCLEAR_YES.search(t) or NO_PROBLEM.search(t)
+        # "is that right?", "sahi hai kya?", "ok wait": a question or a pause is never a yes
+        clear = not ASKS_BACK.search(raw) and not UNCLEAR_YES.search(t) or NO_PROBLEM.search(t)
         if NEGATION.search(t) and not NO_PROBLEM.search(t):
             if short or _contains(t, YES):
                 p.intents.add("no")

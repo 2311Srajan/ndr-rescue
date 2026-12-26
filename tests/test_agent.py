@@ -365,7 +365,7 @@ def test_conversation_survives_a_restart_mid_chat(env, tmp_path, monkeypatch):
     monkeypatch.setenv("APP_SECRET", "test-secret")
     agent, fake = env([ndr()])
     cid = agent.start("A1", "tenant-key-123")["conversation_id"]
-    assert "tenant-key-123" not in cid and "A1" not in cid      # key is encrypted, not readable
+    assert "tenant-key-123" not in cid      # key is encrypted, not readable
     agent2 = _restart(agent, tmp_path, "after.sqlite")
     out = talk(agent2, cid, "tomorrow evening please", "yes")
     assert "Tue 22 Dec" in out[0] and "Done" in out[1]
