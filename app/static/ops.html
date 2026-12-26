@@ -106,6 +106,7 @@
   <span class="live">Live</span>
   <span class="aibadge" id="aiBadge" title="Where the AI is used"></span>
   <span class="muted" id="updated"></span>
+  <a class="muted" id="version"></a>
   <div class="sim">
     <label for="simScenario">Play customer</label>
     <select id="simScenario"></select>
@@ -355,6 +356,7 @@ async function tick(){
   if (busy) return; busy = true;
   try { await Promise.all([kpis(), feed(), list(), selected ? show() : null]); } finally { busy = false; }
 }
+fetch("/healthz").then(r => r.json()).then(h => { if (h.commit) { $("version").textContent = "commit " + h.commit; $("version").href = h.source; } }).catch(() => {});
 ensureLogin().then(() => { tick(); setInterval(tick, 4000); });
 </script>
 </body>

@@ -80,6 +80,35 @@ agent = Agent(store, tms_for_key, llm=make_llm(), phone=phone, brand_config=_bra
               reply_language=os.environ.get("REPLY_LANGUAGE", "auto"),
               ops_contact=os.environ.get("OPS_CONTACT", "Dellivery support, 1800-000-000"))
 app = FastAPI(title="Dellivery NDR Rescue")
+
+# The GitHub commit this server runs. Render sets it on every deploy, so anyone can check what is live.
+COMMIT = os.environ.get("RENDER_GIT_COMMIT", "")
+REPO = "https://github.com/2311Srajan/ndr-rescue"
+
+
+class HeadAsGet:
+    """Answer HEAD like GET without the body. Link checkers and uptime tools ask with HEAD first,
+    and FastAPI's GET routes refuse it (405), which makes a healthy site look down."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "HEAD":
+            return await self.app(scope, receive, send)
+
+        async def without_body(message):
+            if message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+        await self.app({**scope, "method": "GET"}, receive, without_body)
+
+
+app.add_middleware(HeadAsGet)
+
+
+def _version() -> dict:
+    return {"commit": COMMIT[:7] or None, "source": f"{REPO}/commit/{COMMIT}" if COMMIT else REPO}
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -724,8 +753,14 @@ def _start_workers():
     threading.Thread(target=reminder_loop, daemon=True).start()
 
 
+@app.get("/robots.txt", include_in_schema=False)
+def robots():
+    """The public pages may be read by tools. Chats belong to customers."""
+    return Response("User-agent: *\nDisallow: /chat/\nDisallow: /api/\nAllow: /\n", media_type="text/plain")
+
+
 @app.get("/healthz")
 def health():
     return {"ok": True, "eval_hooks": EVAL_HOOKS, "llm": agent.llm is not None,
-            "db": "postgres" if store.pg else "sqlite",
+            "db": "postgres" if store.pg else "sqlite", **_version(),
             "time": datetime.now(timezone.utc).isoformat()}

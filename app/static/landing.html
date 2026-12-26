@@ -149,12 +149,19 @@
   <span>Built by Srajan Mishra for the India AI Open, Round 2.</span>
   <a href="https://github.com/2311Srajan/ndr-rescue">Source on GitHub</a>
   <a href="/ops">Desk console</a>
+  <span id="version"></span>
 </footer>
 
 <script>
 // live numbers + demo chat
 async function metrics(){
   try {
+    fetch("/healthz").then(r => r.json()).then(h => {  // the GitHub commit this server really runs
+      if (h.commit && !document.querySelector("#version a")) {
+        const a = document.createElement("a"); a.href = h.source; a.textContent = "Running commit " + h.commit;
+        document.getElementById("version").append(a);
+      }
+    }).catch(() => {});
     const m = await (await fetch("/api/public/metrics")).json();
     document.getElementById("m-ndrs").textContent = m.ndrs;
     document.getElementById("m-rescued").textContent = `${m.rescued} (${m.rescued_pct}%)`;

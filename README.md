@@ -31,7 +31,8 @@ Built for the India AI Open Round 2 (Forward Deployed Engineer track) by **Sraja
 2. Click **Open blank chat** and write as a customer: `kal shaam ko aa jao`, then `haan`. (On a Saturday write `parso shaam ko aa jao`: there is no Sunday delivery, and the agent will say so.)
 3. Back in the console, open that conversation: the outcome, the timeline and the TMS record are all there, written once.
 4. Click **Play** for harder customers: a wrong pincode, a discount request, abuse, STOP, or someone who wants a person.
-5. The console shows **AI on / AI off**. [`/healthz`](https://ndr-rescue-qh5k.onrender.com/healthz) shows the same as `"llm": true / false`.
+5. **Is the live site this code?** [`/healthz`](https://ndr-rescue-qh5k.onrender.com/healthz) returns the GitHub commit it runs, linked at the bottom of the home page and in the console header. Compare it with the latest commit here.
+6. The console shows **AI on / AI off**. [`/healthz`](https://ndr-rescue-qh5k.onrender.com/healthz) shows the same as `"llm": true / false`.
 
 ## Test logins
 - **Ops console:** https://ndr-rescue-qh5k.onrender.com/ops. The headline recovery % is measured on customers who replied (on the sandbox nobody answers the poller's chats); reply rate and the share of all NDRs sit next to it, and the **source** filter separates the TMS feed, the test hooks and the demo simulator. Desk password: `rescue-desk-2026` (a demo credential; customer addresses stay masked until an agent clicks **Show full address** and gives a reason, which is logged). Click **Open blank chat** or **Play** to start a customer chat on the built-in test TMS.
@@ -206,7 +207,7 @@ FAKE_TMS=1 EVAL_HOOKS=1 uvicorn app.main:app
 The agent replies in the customer's language: English, Hinglish, Hindi, Tamil, Bengali, Telugu, Kannada, Malayalam, Gujarati, Marathi, Punjabi or Odia (each in its own script), switching as soon as the customer writes. Tanglish (Tamil in Roman letters) is understood too. `REPLY_LANGUAGE=en` forces English. All replies are templates in `app/templates.py`.
 
 ### Tests
-`pytest -q` runs 337 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
+`pytest -q` runs 343 tests: TMS client under failures, agent flows, 54 phrasings that are **not** in the sample set (Tanglish, shortcuts, Tamil/Hindi addresses, change of mind, slots already over), and the HTTP contract of the eval hooks against a TMS that fails 20% of calls and loses half the write responses. CI runs them on SQLite and Postgres.
 
 ### Demo without the sandbox
 The TMS key `demo` (and the **Start demo chat** button in the console) runs against a built-in flaky copy of the TMS seeded with the 2,000 pilot NDRs (10% random 500s, 20% lost write responses). Every other key goes to the real sandbox.
